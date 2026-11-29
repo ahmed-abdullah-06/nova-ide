@@ -61,6 +61,8 @@ export class CredentialStore {
           baseUrl: '',
           encryptedKey: null,
           remoteConfirmed: false,
+          remoteConfirmedOrigin: null,
+          remoteConfirmationRequired: false,
         }),
         encryptedKey: encrypted,
       });

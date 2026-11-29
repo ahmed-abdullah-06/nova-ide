@@ -159,6 +159,8 @@ describe('provider registry', () => {
       baseUrl: 'http://127.0.0.1:11434',
       hasKey: false,
       remoteConfirmed: false,
+      remoteConfirmedOrigin: null,
+      remoteConfirmationRequired: false,
     }));
     expect(descriptors).toEqual([
       {
@@ -169,6 +171,8 @@ describe('provider registry', () => {
         baseUrl: 'http://127.0.0.1:11434',
         hasKey: false,
         remoteConfirmed: false,
+        remoteConfirmedOrigin: null,
+        remoteConfirmationRequired: false,
       },
     ]);
     expect(JSON.stringify(descriptors)).not.toContain('key');

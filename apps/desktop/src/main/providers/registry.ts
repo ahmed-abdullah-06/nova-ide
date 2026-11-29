@@ -48,6 +48,8 @@ export class ProviderRegistry {
       baseUrl: string;
       hasKey: boolean;
       remoteConfirmed: boolean;
+      remoteConfirmedOrigin: string | null;
+      remoteConfirmationRequired: boolean;
     },
   ): ProviderDescriptor[] {
     return this.list().map((provider) => {
@@ -60,6 +62,8 @@ export class ProviderRegistry {
         baseUrl: state.baseUrl,
         hasKey: state.hasKey,
         remoteConfirmed: state.remoteConfirmed,
+        remoteConfirmedOrigin: state.remoteConfirmedOrigin,
+        remoteConfirmationRequired: state.remoteConfirmationRequired,
       };
     });
   }

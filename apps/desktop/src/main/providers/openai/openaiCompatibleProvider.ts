@@ -30,7 +30,7 @@ import type {
   ProviderChatRequest,
 } from '../interfaces/provider';
 import { redact } from '../redact';
-import { normalizeBaseUrl, validateProviderUrl } from '../urlPolicy';
+import { isLoopbackUrl, normalizeBaseUrl, providerOrigin, validateProviderUrl } from '../urlPolicy';
 
 /** The default timeout of a cloud request (milliseconds). */
 export const DEFAULT_CLOUD_TIMEOUT_MS = 120_000;
@@ -48,6 +48,10 @@ export interface OpenAiCompatibleProviderOptions {
    * It is held by the main process only and never leaves it.
    */
   apiKey?: string | null;
+  /** True when the user confirmed a remote origin in the main process. */
+  remoteConfirmed?: boolean;
+  /** Exact confirmed origin (scheme+host+port), or null. */
+  confirmedOrigin?: string | null;
   /** The timeout of a single request. */
   timeoutMs?: number;
   /** The maximum number of retries after a rate limit. */
@@ -68,6 +72,8 @@ export class OpenAiCompatibleProvider implements AIProvider {
 
   private readonly baseUrl: string;
   private readonly apiKey: string | null;
+  private readonly remoteConfirmed: boolean;
+  private readonly confirmedOrigin: string | null;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly fetchImpl: typeof fetch;
@@ -75,6 +81,8 @@ export class OpenAiCompatibleProvider implements AIProvider {
   constructor(options: OpenAiCompatibleProviderOptions) {
     this.baseUrl = normalizeBaseUrl(options.baseUrl);
     this.apiKey = options.apiKey ?? null;
+    this.remoteConfirmed = options.remoteConfirmed ?? false;
+    this.confirmedOrigin = options.confirmedOrigin ?? null;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_CLOUD_TIMEOUT_MS;
     this.maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
     this.fetchImpl = options.fetchImpl ?? fetch;
@@ -345,6 +353,19 @@ export class OpenAiCompatibleProvider implements AIProvider {
     if (urlError !== null) {
       return { ok: false, error: { code: 'unknown', message: urlError } };
     }
+    const origin = providerOrigin(this.baseUrl);
+    if (!isLoopbackUrl(this.baseUrl)) {
+      if (!this.remoteConfirmed || this.confirmedOrigin === null || origin === null || this.confirmedOrigin !== origin) {
+        return {
+          ok: false,
+          error: {
+            code: 'unauthorized',
+            message:
+              'This remote provider address is not confirmed in the main process. Confirm the exact origin before sending requests.',
+          },
+        };
+      }
+    }
     if (this.apiKey === null || this.apiKey.length === 0) {
       return {
         ok: false,
@@ -357,11 +378,7 @@ export class OpenAiCompatibleProvider implements AIProvider {
 
     let attempt = 0;
     for (;;) {
-      const response = await this.request(
-        method,
-        endpoint,
-        options,
-      );
+      const response = await this.request(method, endpoint, options);
       if (response.ok) {
         return response;
       }
@@ -408,7 +425,31 @@ export class OpenAiCompatibleProvider implements AIProvider {
         },
         body: options.body,
         signal: controller.signal,
+        redirect: 'manual',
       });
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get('location');
+        const target = location ? new URL(location, this.baseUrl) : null;
+        const expected = providerOrigin(this.baseUrl);
+        if (!target || !expected || target.origin !== expected) {
+          return {
+            ok: false,
+            error: {
+              code: 'unknown',
+              message:
+                'The provider redirected to a different origin. The request was blocked for safety.',
+            },
+          };
+        }
+        return {
+          ok: false,
+          error: {
+            code: 'unknown',
+            message:
+              'The provider redirected the request. Cross-origin redirects are blocked and same-origin redirects are not followed automatically.',
+          },
+        };
+      }
 
       if (response.ok) {
         return { ok: true, value: response };

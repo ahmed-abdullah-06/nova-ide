@@ -441,7 +441,6 @@ export function assertProviderSettings(
   settings: {
     baseUrl?: string;
     enabled?: boolean;
-    remoteConfirmed?: boolean;
   },
 ] {
   if (args.length !== 2 || typeof args[0] !== 'string') {
@@ -457,7 +456,6 @@ export function assertProviderSettings(
   const record = settings as {
     baseUrl?: unknown;
     enabled?: unknown;
-    remoteConfirmed?: unknown;
   };
   if (
     record.baseUrl !== undefined &&
@@ -468,11 +466,8 @@ export function assertProviderSettings(
   if (record.enabled !== undefined && typeof record.enabled !== 'boolean') {
     throw new Error('Invalid state');
   }
-  if (
-    record.remoteConfirmed !== undefined &&
-    typeof record.remoteConfirmed !== 'boolean'
-  ) {
-    throw new Error('Invalid confirmation');
+  if ('remoteConfirmed' in record || 'remoteConfirmedOrigin' in record) {
+    throw new Error('Remote confirmation is owned by the main process');
   }
 }
 

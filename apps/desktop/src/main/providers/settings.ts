@@ -13,7 +13,7 @@
 import { app } from 'electron';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_OLLAMA_URL } from './urlPolicy';
+import { DEFAULT_OLLAMA_URL, isLoopbackUrl, normalizeBaseUrl, providerOrigin } from './urlPolicy';
 import { readJsonWithBackup } from '../config/corruptRecovery';
 
 /** The default address of the OpenAI compatible service. */
@@ -39,6 +39,13 @@ export interface ProviderSettings {
    * True when the user confirmed an address outside the local machine.
    */
   remoteConfirmed: boolean;
+  /** Exact origin (scheme+host+port) confirmed by the main process. */
+  remoteConfirmedOrigin: string | null;
+  /**
+   * Legacy/changed remote URL that needs one-time main-process confirmation
+   * before key-bearing requests may be sent.
+   */
+  remoteConfirmationRequired: boolean;
 }
 
 /** The settings of every known provider. */
@@ -61,6 +68,8 @@ export function defaultProviderSettings(id: string): ProviderSettings {
     baseUrl: local ? DEFAULT_OLLAMA_URL : DEFAULT_OPENAI_URL,
     encryptedKey: null,
     remoteConfirmed: false,
+    remoteConfirmedOrigin: null,
+    remoteConfirmationRequired: false,
   };
 }
 
@@ -141,17 +150,40 @@ function sanitizeSettings(parsed: unknown): Map<string, ProviderSettings> {
     if (typeof entry !== 'object' || entry === null) {
       continue;
     }
-    const record = entry as Partial<ProviderSettings>;
+    const record = entry as Partial<ProviderSettings> & {
+      remoteConfirmedOrigin?: unknown;
+      remoteConfirmationRequired?: unknown;
+    };
     if (typeof record.id !== 'string' || record.id.length === 0) {
       continue;
     }
+    const baseUrl = typeof record.baseUrl === 'string' ? normalizeBaseUrl(record.baseUrl) : '';
+    const loopback = baseUrl.length > 0 ? isLoopbackUrl(baseUrl) : false;
+    const storedOrigin =
+      typeof record.remoteConfirmedOrigin === 'string' && record.remoteConfirmedOrigin.length > 0
+        ? providerOrigin(record.remoteConfirmedOrigin)
+        : null;
+    const currentOrigin = baseUrl.length > 0 ? providerOrigin(baseUrl) : null;
+    const legacyConfirmed = record.remoteConfirmed === true;
+    const remoteConfirmationRequired =
+      record.remoteConfirmationRequired === true ||
+      (legacyConfirmed && !loopback);
+    const remoteConfirmed =
+      !remoteConfirmationRequired &&
+      legacyConfirmed &&
+      !loopback &&
+      storedOrigin !== null &&
+      currentOrigin !== null &&
+      storedOrigin === currentOrigin;
     settings.set(record.id, {
       id: record.id,
       enabled: record.enabled !== false,
-      baseUrl: typeof record.baseUrl === 'string' ? record.baseUrl : '',
+      baseUrl,
       encryptedKey:
         typeof record.encryptedKey === 'string' ? record.encryptedKey : null,
-      remoteConfirmed: record.remoteConfirmed === true,
+      remoteConfirmed,
+      remoteConfirmedOrigin: remoteConfirmed ? storedOrigin : null,
+      remoteConfirmationRequired,
     });
   }
   return settings;

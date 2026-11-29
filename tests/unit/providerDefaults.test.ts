@@ -53,6 +53,8 @@ describe('the default settings of the providers', () => {
       expect(ollama?.enabled).toBe(true);
       expect(ollama?.hasKey).toBe(false);
       expect(ollama?.remoteConfirmed).toBe(false);
+      expect(ollama?.remoteConfirmedOrigin).toBeNull();
+      expect(ollama?.remoteConfirmationRequired).toBe(false);
     }
   });
 
@@ -92,6 +94,34 @@ describe('the default settings of the providers', () => {
     if (result.ok) {
       const ollama = result.value.find((entry) => entry.id === 'ollama');
       expect(ollama?.baseUrl).toBe('http://127.0.0.1:5555');
+    }
+  });
+
+  it('requires one-time main confirmation for legacy remote-confirmed providers', async () => {
+    await writeFile(
+      path.join(userData, 'providers.json'),
+      JSON.stringify({
+        version: 1,
+        providers: [
+          {
+            id: 'openai-compatible',
+            enabled: true,
+            baseUrl: 'https://api.example.com/v1',
+            encryptedKey: 'legacy-encrypted',
+            remoteConfirmed: true,
+          },
+        ],
+      }),
+      'utf8',
+    );
+    const service = new ProviderService(new ProviderSettingsStore());
+    const result = await service.descriptors();
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      const cloud = result.value.find((entry) => entry.id === 'openai-compatible');
+      expect(cloud?.remoteConfirmed).toBe(false);
+      expect(cloud?.remoteConfirmedOrigin).toBeNull();
+      expect(cloud?.remoteConfirmationRequired).toBe(true);
     }
   });
 });

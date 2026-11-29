@@ -60,6 +60,7 @@ export const MAX_CONCURRENT_LOADED_MODELS = 1;
 export interface LocalModelTarget {
   baseUrl: string;
   remoteConfirmed: boolean;
+  confirmedOrigin?: string | null;
 }
 
 /** One running download. */
@@ -167,6 +168,7 @@ export class LocalModelService {
     const response = await ollamaRequest({
       baseUrl: target.baseUrl,
       remoteConfirmed: target.remoteConfirmed,
+      confirmedOrigin: target.confirmedOrigin ?? null,
       method: 'POST',
       endpoint: '/api/show',
       body: JSON.stringify({ model }),
@@ -356,6 +358,7 @@ export class LocalModelService {
     const response: OllamaResult = await ollamaRequest({
       baseUrl: target.baseUrl,
       remoteConfirmed: target.remoteConfirmed,
+      confirmedOrigin: target.confirmedOrigin ?? null,
       method: 'POST',
       endpoint: '/api/pull',
       body: JSON.stringify({ model, stream: true }),
@@ -509,6 +512,7 @@ export class LocalModelService {
     const response = await ollamaRequest({
       baseUrl: target.baseUrl,
       remoteConfirmed: target.remoteConfirmed,
+      confirmedOrigin: target.confirmedOrigin ?? null,
       method: 'DELETE',
       endpoint: '/api/delete',
       body: JSON.stringify({ model }),
@@ -613,6 +617,7 @@ export class LocalModelService {
     await ollamaRequest({
       baseUrl: target.baseUrl,
       remoteConfirmed: target.remoteConfirmed,
+      confirmedOrigin: target.confirmedOrigin ?? null,
       method: 'POST',
       endpoint: '/api/generate',
       body: JSON.stringify({ model, keep_alive: 0 }),
@@ -641,13 +646,21 @@ export class LocalModelService {
    * badge would be a lie.
    */
   private checkTarget(target: LocalModelTarget): ProviderErrorInfo | null {
-    if (!target.remoteConfirmed && !isLoopbackUrl(target.baseUrl)) {
-      return {
-        code: 'not-running',
-        message:
-          'The address of Ollama is not on this machine. Confirm it in the ' +
-          'provider settings before models can be managed.',
-      };
+    if (!isLoopbackUrl(target.baseUrl)) {
+      const origin = providerOrigin(target.baseUrl);
+      if (
+        !target.remoteConfirmed ||
+        !target.confirmedOrigin ||
+        origin === null ||
+        target.confirmedOrigin !== origin
+      ) {
+        return {
+          code: 'not-running',
+          message:
+            'The address of Ollama is not on this machine. Confirm it in the ' +
+            'provider settings before models can be managed.',
+        };
+      }
     }
     return null;
   }
@@ -659,6 +672,7 @@ export class LocalModelService {
     const response = await ollamaRequest({
       baseUrl: target.baseUrl,
       remoteConfirmed: target.remoteConfirmed,
+      confirmedOrigin: target.confirmedOrigin ?? null,
       method: 'GET',
       endpoint: '/api/tags',
       timeoutMs: 30_000,
@@ -687,6 +701,7 @@ export class LocalModelService {
     const response = await ollamaRequest({
       baseUrl: target.baseUrl,
       remoteConfirmed: target.remoteConfirmed,
+      confirmedOrigin: target.confirmedOrigin ?? null,
       method: 'GET',
       endpoint: '/api/ps',
       timeoutMs: 15_000,

@@ -116,6 +116,7 @@ describe('the safety of the model management', () => {
       target: async () => ({
         baseUrl: 'http://example.com:11434',
         remoteConfirmed: true,
+        confirmedOrigin: 'http://example.com:11434',
       }),
       fetchImpl: async () => {
         called = true;

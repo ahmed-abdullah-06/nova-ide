@@ -220,6 +220,8 @@ const novaApi: NovaApi = {
     deleteConversation: (id) => invoke(IpcChannels.aiConversationDelete, id),
     updateProvider: (providerId, settings) =>
       invoke(IpcChannels.aiProviderUpdate, providerId, settings),
+    confirmRemoteProvider: (providerId) =>
+      invoke(IpcChannels.aiProviderConfirmRemote, providerId),
     removeProvider: (providerId) =>
       invoke(IpcChannels.aiProviderRemove, providerId),
     pickFiles: () => invoke(IpcChannels.aiPickFiles),

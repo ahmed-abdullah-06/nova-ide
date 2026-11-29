@@ -40,6 +40,8 @@ export interface OllamaProviderOptions {
   timeoutMs?: number;
   /** True when the user confirmed an address outside the local machine. */
   remoteConfirmed?: boolean;
+  /** Exact confirmed origin (scheme+host+port), or null. */
+  confirmedOrigin?: string | null;
   /** Overrides `fetch` (the tests use it to talk to a mock server). */
   fetchImpl?: typeof fetch;
 }
@@ -75,12 +77,14 @@ export class OllamaProvider implements AIProvider {
   private readonly baseUrl: string;
   private readonly timeoutMs: number;
   private readonly remoteConfirmed: boolean;
+  private readonly confirmedOrigin: string | null;
   private readonly fetchImpl: typeof fetch;
 
   constructor(options: OllamaProviderOptions = {}) {
     this.baseUrl = normalizeBaseUrl(options.baseUrl ?? DEFAULT_OLLAMA_URL);
     this.timeoutMs = options.timeoutMs ?? DEFAULT_OLLAMA_TIMEOUT_MS;
     this.remoteConfirmed = options.remoteConfirmed ?? false;
+    this.confirmedOrigin = options.confirmedOrigin ?? null;
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
@@ -314,6 +318,7 @@ export class OllamaProvider implements AIProvider {
     const result: OllamaResult = await ollamaRequest({
       baseUrl: this.baseUrl,
       remoteConfirmed: this.remoteConfirmed,
+      confirmedOrigin: this.confirmedOrigin,
       method,
       endpoint,
       body: options.body,

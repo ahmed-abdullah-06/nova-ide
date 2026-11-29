@@ -8,6 +8,7 @@ import {
 } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isLoopbackUrl, providerOrigin } from '../providers/urlPolicy';
 import {
   IpcChannels,
   IpcPushChannels,
@@ -350,9 +351,14 @@ export function registerIpcHandlers(
   const localModelService = new LocalModelService({
     target: async () => {
       const settings = await providerService.settingsOf('ollama');
+      const confirmed =
+        settings.remoteConfirmed &&
+        !settings.remoteConfirmationRequired &&
+        settings.remoteConfirmedOrigin !== null;
       return {
         baseUrl: settings.baseUrl,
-        remoteConfirmed: settings.remoteConfirmed,
+        remoteConfirmed: confirmed,
+        confirmedOrigin: confirmed ? settings.remoteConfirmedOrigin : null,
       };
     },
     getActiveModels: () => activeModels(),
@@ -942,6 +948,42 @@ export function registerIpcHandlers(
     IpcChannels.aiProviderUpdate,
     assertProviderSettings,
     aiHandlers.updateProvider,
+  );
+  registerChannelWithSender(
+    IpcChannels.aiProviderConfirmRemote,
+    assertProviderId,
+    async (event, providerId) => {
+      const settings = await providerService.settingsOf(providerId);
+      const origin = providerOrigin(settings.baseUrl);
+      if (origin === null || isLoopbackUrl(settings.baseUrl)) {
+        return providerService.confirmRemote(providerId);
+      }
+      const win = BrowserWindow.fromWebContents(event.sender);
+      const options = {
+        type: 'warning' as const,
+        buttons: ['Confirm', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+        title: 'Confirm remote provider',
+        message: `Allow requests to ${origin}?`,
+        detail:
+          'This address is not on this machine. API keys and request data will be sent only to this exact origin after confirmation. If the URL changes, confirmation will be required again.',
+      };
+      const result = win
+        ? await dialog.showMessageBox(win, options)
+        : await dialog.showMessageBox(options);
+      if (result.response !== 0) {
+        return {
+          ok: false,
+          error: {
+            code: 'cancelled',
+            message: 'Remote provider confirmation was cancelled.',
+          },
+        };
+      }
+      return providerService.confirmRemote(providerId);
+    },
   );
   registerChannel(
     IpcChannels.aiProviderRemove,

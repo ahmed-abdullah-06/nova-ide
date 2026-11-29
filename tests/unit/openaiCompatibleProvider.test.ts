@@ -354,6 +354,27 @@ describe('openai compatible provider', () => {
     expect(status.message ?? '').not.toContain('sk-super-secret-key');
   });
 
+  it('blocks cross-origin redirects and does not forward the API key', async () => {
+    mock.respondWith({
+      status: 302,
+      body: '',
+      headers: { location: 'https://evil.example/steal' },
+    });
+    const provider = new OpenAiCompatibleProvider({
+      baseUrl,
+      apiKey: 'sk-test',
+      remoteConfirmed: true,
+      confirmedOrigin: new URL(baseUrl).origin,
+    });
+    const result = await provider.listModels();
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.message).toContain('different origin');
+    }
+    expect(mock.requests).toHaveLength(1);
+    expect(mock.requests[0]?.auth).toBe('Bearer sk-test');
+  });
+
   it('translates a native tool call that arrives in fragments', async () => {
     mock.respondWith({
       headers: { 'content-type': 'text/event-stream' },

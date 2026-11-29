@@ -115,6 +115,7 @@ export const IpcChannels = {
   aiConversationSave: 'ai:conversation-save',
   aiConversationDelete: 'ai:conversation-delete',
   aiProviderUpdate: 'ai:provider-update',
+  aiProviderConfirmRemote: 'ai:provider-confirm-remote',
   aiProviderRemove: 'ai:provider-remove',
   aiPickFiles: 'ai:pick-files',
   aiContextPreview: 'ai:context-preview',
@@ -735,9 +736,12 @@ export interface IpcInvokeMap {
       settings: {
         baseUrl?: string;
         enabled?: boolean;
-        remoteConfirmed?: boolean;
       },
     ];
+    result: AiResult<ProviderDescriptor>;
+  };
+  'ai:provider-confirm-remote': {
+    args: [providerId: string];
     result: AiResult<ProviderDescriptor>;
   };
   /** Removes the configuration of a provider. */
@@ -1037,9 +1041,10 @@ export interface NovaAiApi {
     settings: {
       baseUrl?: string;
       enabled?: boolean;
-      remoteConfirmed?: boolean;
     },
   ): Promise<AiResult<ProviderDescriptor>>;
+  /** Confirms the current remote provider origin in the main process. */
+  confirmRemoteProvider(providerId: string): Promise<AiResult<ProviderDescriptor>>;
   /** Removes the configuration of a provider. */
   removeProvider(providerId: string): Promise<AiResult<ProviderDescriptor>>;
   /** Lets the user pick the files that are attached as context. */

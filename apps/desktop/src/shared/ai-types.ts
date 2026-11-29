@@ -217,8 +217,15 @@ export interface ProviderDescriptor {
   baseUrl: string;
   /** True when an API key is stored for this provider. */
   hasKey: boolean;
-  /** True when the user confirmed a base URL outside the local machine. */
+  /**
+   * True when the main process has confirmed the current remote origin.
+   * Renderer must not treat this as an authorization input.
+   */
   remoteConfirmed: boolean;
+  /** Exact confirmed origin (scheme+host+port), or null. */
+  remoteConfirmedOrigin: string | null;
+  /** True when a legacy/changed remote URL needs a one-time main confirmation. */
+  remoteConfirmationRequired: boolean;
 }
 
 /** A conversation that is stored on disk. */

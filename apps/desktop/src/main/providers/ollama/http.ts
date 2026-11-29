@@ -10,7 +10,7 @@
  */
 import type { ProviderErrorInfo } from '../../../shared/ai-types';
 import { redact } from '../redact';
-import { isLoopbackUrl } from '../urlPolicy';
+import { isLoopbackUrl, providerOrigin } from '../urlPolicy';
 
 /** The default timeout of a request to the local model (milliseconds). */
 export const DEFAULT_OLLAMA_TIMEOUT_MS = 300_000;
@@ -23,6 +23,8 @@ export interface OllamaRequestOptions {
   baseUrl: string;
   /** True when the user confirmed an address outside the local machine. */
   remoteConfirmed: boolean;
+  /** Exact confirmed origin (scheme+host+port), or null. */
+  confirmedOrigin?: string | null;
   /** The HTTP method. */
   method: OllamaMethod;
   /** The path of the endpoint (for example "/api/tags"). */
@@ -65,6 +67,7 @@ export async function ollamaRequest(
   const {
     baseUrl,
     remoteConfirmed,
+    confirmedOrigin = null,
     method,
     endpoint,
     body,
@@ -73,16 +76,19 @@ export async function ollamaRequest(
     fetchImpl = fetch,
   } = options;
 
-  if (!remoteConfirmed && !isLoopbackUrl(baseUrl)) {
-    return {
-      ok: false,
-      error: {
-        code: 'not-running',
-        message:
-          'The address of Ollama is not on this machine. ' +
-          'Confirm the address before it can be used.',
-      },
-    };
+  const origin = providerOrigin(baseUrl);
+  if (!isLoopbackUrl(baseUrl)) {
+    if (!remoteConfirmed || confirmedOrigin === null || origin === null || confirmedOrigin !== origin) {
+      return {
+        ok: false,
+        error: {
+          code: 'not-running',
+          message:
+            'The address of Ollama is not on this machine. ' +
+            'Confirm the address before it can be used.',
+        },
+      };
+    }
   }
 
   const controller = new AbortController();
@@ -101,7 +107,22 @@ export async function ollamaRequest(
       headers: body === undefined ? undefined : { 'content-type': 'application/json' },
       body,
       signal: combined,
+      redirect: 'manual',
     });
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get('location');
+      const target = location ? new URL(location, baseUrl) : null;
+      const sameOrigin = target !== null && target.origin === origin;
+      return {
+        ok: false,
+        error: {
+          code: 'unknown',
+          message: sameOrigin
+            ? 'The provider redirected the request. Redirects are not followed automatically for safety.'
+            : 'The provider redirected to a different origin. The request was blocked for safety.',
+        },
+      };
+    }
 
     if (!response.ok) {
       const detail = await readErrorDetail(response);

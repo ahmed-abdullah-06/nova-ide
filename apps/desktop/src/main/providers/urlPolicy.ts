@@ -60,3 +60,17 @@ export function validateProviderUrl(baseUrl: string): string | null {
 export function normalizeBaseUrl(baseUrl: string): string {
   return baseUrl.trim().replace(/\/+$/, '');
 }
+
+/**
+ * Exact origin (scheme + host + port) for provider requests.
+ * Returns null for invalid/non-http(s) URLs.
+ */
+export function providerOrigin(baseUrl: string): string | null {
+  try {
+    const url = new URL(baseUrl);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}

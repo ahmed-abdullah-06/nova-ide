@@ -22,6 +22,7 @@ import { ProviderRegistry } from './registry';
 import {
   isLoopbackUrl,
   normalizeBaseUrl,
+  providerOrigin,
   validateProviderUrl,
 } from './urlPolicy';
 import {
@@ -79,6 +80,12 @@ export class ProviderService {
       const settings =
         (await this.settings.get(provider.id)) ??
         defaultProviderSettings(provider.id);
+      const confirmedOrigin =
+        settings.remoteConfirmed &&
+        !isLoopbackUrl(settings.baseUrl) &&
+        settings.remoteConfirmedOrigin === providerOrigin(settings.baseUrl)
+          ? settings.remoteConfirmedOrigin
+          : null;
       descriptors.push({
         id: provider.id,
         name: provider.name,
@@ -86,7 +93,11 @@ export class ProviderService {
         enabled: settings.enabled,
         baseUrl: settings.baseUrl,
         hasKey: settings.encryptedKey !== null,
-        remoteConfirmed: settings.remoteConfirmed,
+        remoteConfirmed: confirmedOrigin !== null,
+        remoteConfirmedOrigin: confirmedOrigin,
+        remoteConfirmationRequired:
+          !isLoopbackUrl(settings.baseUrl) &&
+          (settings.remoteConfirmationRequired || confirmedOrigin === null),
       });
     }
     return { ok: true, value: descriptors };
@@ -137,16 +148,13 @@ export class ProviderService {
   /**
    * Changes the settings of a provider.
    *
-   * The address of a cloud provider must be confirmed by the user before
-   * it is used — otherwise a setting could silently point the requests
-   * of the user at an unknown service.
+   * Renderer cannot confirm remote URLs; confirmation is a main-process action.
    */
   async update(
     providerId: string,
     changes: {
       baseUrl?: string;
       enabled?: boolean;
-      remoteConfirmed?: boolean;
     },
   ): Promise<AiResult<ProviderDescriptor>> {
     if (!this.registry.has(providerId)) {
@@ -159,7 +167,6 @@ export class ProviderService {
       };
     }
     const current = await this.settingsOf(providerId);
-
     let baseUrl = current.baseUrl;
     if (changes.baseUrl !== undefined) {
       const problem = validateProviderUrl(changes.baseUrl);
@@ -169,34 +176,74 @@ export class ProviderService {
       baseUrl = normalizeBaseUrl(changes.baseUrl);
     }
 
+    const loopback = isLoopbackUrl(baseUrl);
+    const nextOrigin = providerOrigin(baseUrl);
+    const currentOrigin = providerOrigin(current.baseUrl);
+    const sameOrigin =
+      nextOrigin !== null && currentOrigin !== null && nextOrigin === currentOrigin;
     const remoteConfirmed =
-      changes.remoteConfirmed ?? current.remoteConfirmed ?? false;
-    if (!isLoopbackUrl(baseUrl) && !remoteConfirmed) {
-      return {
-        ok: false,
-        error: {
-          code: 'unknown',
-          message:
-            'This address is not on this machine. ' +
-            'Confirm it before it can be used.',
-        },
-      };
-    }
+      !loopback &&
+      sameOrigin &&
+      current.remoteConfirmed &&
+      current.remoteConfirmedOrigin === nextOrigin;
+    const remoteConfirmationRequired =
+      !loopback &&
+      (!sameOrigin ||
+        !remoteConfirmed ||
+        current.remoteConfirmationRequired ||
+        current.remoteConfirmedOrigin !== nextOrigin);
 
     await this.settings.set({
       ...current,
       baseUrl,
       enabled: changes.enabled ?? current.enabled,
       remoteConfirmed,
+      remoteConfirmedOrigin: remoteConfirmed ? nextOrigin : null,
+      remoteConfirmationRequired,
     });
     await this.sync();
-    const descriptors = await this.descriptors();
-    if (!descriptors.ok) {
-      return descriptors;
+    return this.descriptorFor(providerId);
+  }
+
+  async confirmRemote(providerId: string): Promise<AiResult<ProviderDescriptor>> {
+    if (!this.registry.has(providerId)) {
+      return {
+        ok: false,
+        error: { code: 'unknown', message: 'The selected provider is not available.' },
+      };
     }
-    const descriptor = descriptors.value.find(
-      (entry) => entry.id === providerId,
-    );
+    const current = await this.settingsOf(providerId);
+    if (isLoopbackUrl(current.baseUrl)) {
+      await this.settings.set({
+        ...current,
+        remoteConfirmed: false,
+        remoteConfirmedOrigin: null,
+        remoteConfirmationRequired: false,
+      });
+      await this.sync();
+      return this.descriptorFor(providerId);
+    }
+    const origin = providerOrigin(current.baseUrl);
+    if (origin === null) {
+      return {
+        ok: false,
+        error: { code: 'unknown', message: 'The address of the provider is not a valid URL.' },
+      };
+    }
+    await this.settings.set({
+      ...current,
+      remoteConfirmed: true,
+      remoteConfirmedOrigin: origin,
+      remoteConfirmationRequired: false,
+    });
+    await this.sync();
+    return this.descriptorFor(providerId);
+  }
+
+  private async descriptorFor(providerId: string): Promise<AiResult<ProviderDescriptor>> {
+    const descriptors = await this.descriptors();
+    if (!descriptors.ok) return descriptors;
+    const descriptor = descriptors.value.find((entry) => entry.id === providerId);
     if (descriptor === undefined) {
       return {
         ok: false,
@@ -240,11 +287,19 @@ export class ProviderService {
     id: string,
     settings: ProviderSettings,
   ): Promise<AIProvider | null> {
+    const confirmedOrigin =
+      settings.remoteConfirmed &&
+      !isLoopbackUrl(settings.baseUrl) &&
+      !settings.remoteConfirmationRequired &&
+      settings.remoteConfirmedOrigin === providerOrigin(settings.baseUrl)
+        ? settings.remoteConfirmedOrigin
+        : null;
     switch (id) {
       case 'ollama':
         return new OllamaProvider({
           baseUrl: settings.baseUrl,
-          remoteConfirmed: settings.remoteConfirmed,
+          remoteConfirmed: confirmedOrigin !== null,
+          confirmedOrigin,
         });
       case 'openai-compatible':
         return new OpenAiCompatibleProvider({
@@ -252,6 +307,8 @@ export class ProviderService {
           // The key comes from the credential store; it is decrypted for
           // this request only and never leaves the main process.
           apiKey: await this.getApiKey(id),
+          remoteConfirmed: confirmedOrigin !== null,
+          confirmedOrigin,
         });
       default:
         return null;

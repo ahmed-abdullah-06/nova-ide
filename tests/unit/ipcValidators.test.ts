@@ -32,6 +32,7 @@ import {
   assertProposalId,
   assertProviderId,
   assertProviderKey,
+  assertProviderSettings,
   assertRequestId,
   assertRevertPreview,
   assertRevertRequest,
@@ -259,6 +260,19 @@ describe('IPC argument validators', () => {
     // A name that could be used for something else is refused.
     expect(() => assertProviderId(['../etc/passwd'])).toThrow();
     expect(() => assertProviderId(['a b'])).toThrow();
+  });
+
+  it('validates provider settings updates and rejects renderer remote confirmation', () => {
+    expect(() => assertProviderSettings(['ollama', { enabled: true }])).not.toThrow();
+    expect(() =>
+      assertProviderSettings(['openai-compatible', { baseUrl: 'https://example.com/v1' }]),
+    ).not.toThrow();
+    expect(() =>
+      assertProviderSettings(['openai-compatible', { remoteConfirmed: true }]),
+    ).toThrow();
+    expect(() =>
+      assertProviderSettings(['openai-compatible', { remoteConfirmedOrigin: 'https://example.com' }]),
+    ).toThrow();
   });
 
   it('validates a request id', () => {

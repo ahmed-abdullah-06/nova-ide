@@ -59,7 +59,6 @@ export function ProviderSettings({
 }: ProviderSettingsProps): React.JSX.Element {
   const [key, setKey] = useState('');
   const [address, setAddress] = useState('');
-  const [confirmed, setConfirmed] = useState(false);
   const [providerId, setProviderId] = useState<string>(
     providers[0]?.id ?? 'ollama',
   );
@@ -79,8 +78,7 @@ export function ProviderSettings({
   // The address of the selected provider is shown in the field.
   useEffect(() => {
     setAddress(selected?.baseUrl ?? '');
-    setConfirmed(selected?.remoteConfirmed ?? false);
-  }, [selected?.baseUrl, selected?.remoteConfirmed]);
+  }, [selected?.baseUrl]);
 
   const handleSaveAddress = useCallback(async (): Promise<void> => {
     const api = window.nova;
@@ -92,16 +90,19 @@ export function ProviderSettings({
     setMessage(null);
     const result = await api.ai.updateProvider(providerId, {
       baseUrl: address,
-      remoteConfirmed: confirmed,
     });
     setBusy(false);
     if (result.ok) {
-      setMessage('The address was saved.');
+      setMessage(
+        result.value.remoteConfirmationRequired
+          ? 'Address saved. Confirm the remote origin in the main process before use.'
+          : 'The address was saved.',
+      );
       handleRefresh();
     } else {
       setError(result.error.message);
     }
-  }, [address, confirmed, handleRefresh, providerId, selected]);
+  }, [address, handleRefresh, providerId, selected]);
 
   const handleToggle = useCallback(async (): Promise<void> => {
     const api = window.nova;
@@ -176,6 +177,26 @@ export function ProviderSettings({
     }
   }, [providerId]);
 
+  const handleConfirmRemote = useCallback(async (): Promise<void> => {
+    const api = window.nova;
+    if (!api || selected === null) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    const result = await api.ai.confirmRemoteProvider(providerId);
+    setBusy(false);
+    if (result.ok) {
+      setMessage(
+        result.value.remoteConfirmed
+          ? `Remote origin confirmed: ${result.value.remoteConfirmedOrigin ?? selected.baseUrl}`
+          : 'Remote origin is not confirmed.',
+      );
+      handleRefresh();
+    } else {
+      setError(result.error.message);
+    }
+  }, [handleRefresh, providerId, selected]);
+
   return (
     <section className="ai-settings" aria-label="Provider settings">
       <h3 className="ai-settings__title">Configured providers</h3>
@@ -244,15 +265,21 @@ export function ProviderSettings({
       </div>
 
       {selected !== null && !isLoopback(selected.baseUrl) ? (
-        <label className="ai-settings__confirm">
-          <input
-            type="checkbox"
-            checked={confirmed}
-            onChange={(event) => setConfirmed(event.target.checked)}
-          />
-          This address is not on this machine — requests would be sent to an
-          external service.
-        </label>
+        <div className="ai-settings__confirm">
+          <p className="ai-settings__off">
+            {selected.remoteConfirmationRequired
+              ? `Remote origin ${selected.remoteConfirmedOrigin ?? selected.baseUrl} is not confirmed. Confirmation is required in the main process before any key-bearing request is sent.`
+              : `Remote origin confirmed: ${selected.remoteConfirmedOrigin ?? selected.baseUrl}`}
+          </p>
+          <Button
+            size="sm"
+            className="ai-settings__action"
+            onClick={() => void handleConfirmRemote()}
+            disabled={busy}
+          >
+            Confirm remote origin
+          </Button>
+        </div>
       ) : null}
 
       <div className="ai-settings__row">

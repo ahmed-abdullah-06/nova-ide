@@ -32,6 +32,7 @@ export interface AiHandlers {
   saveConversation: Handler<'ai:conversation-save'>;
   deleteConversation: Handler<'ai:conversation-delete'>;
   updateProvider: Handler<'ai:provider-update'>;
+  confirmRemoteProvider: Handler<'ai:provider-confirm-remote'>;
   removeProvider: Handler<'ai:provider-remove'>;
   pickFiles: Handler<'ai:pick-files'>;
   previewContext: Handler<'ai:context-preview'>;
@@ -73,6 +74,7 @@ export function createAiHandlers(
     },
     updateProvider: async (providerId, settings) =>
       providers.update(providerId, settings),
+    confirmRemoteProvider: async (providerId) => providers.confirmRemote(providerId),
     removeProvider: async (providerId) => providers.remove(providerId),
     pickFiles: async () => pickContextFiles(chat),
     previewContext: async (attachments) => ({
