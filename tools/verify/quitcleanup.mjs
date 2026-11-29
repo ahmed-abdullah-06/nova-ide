@@ -149,10 +149,12 @@ await evaluate(
 );
 await new Promise((resolve) => setTimeout(resolve, 2000));
 
-// Start the long running task.
-await evaluate(
-  `window.nova.task.run('slow').then((r) => (r.ok ? r.value.taskId : 'ERR'))`,
+// Start the long running task and capture the full result, so a start
+// failure is reported with its actual reason instead of "never started".
+const taskStart = await evaluate(
+  `window.nova.task.run('slow').then((r) => r)`,
 );
+console.log('task.start result:', JSON.stringify(taskStart?.result?.value ?? taskStart));
 
 /** True while the process is still alive. */
 function isAlive(processId) {
@@ -184,9 +186,21 @@ for (let attempt = 0; attempt < 40 && pid === null; attempt += 1) {
 
 if (pid === null || Number.isNaN(pid)) {
   console.error('FAIL the task never started');
+  console.error('task.start detail:', JSON.stringify(taskStart?.result?.value ?? taskStart));
+  console.error('pidFile exists:', existsSync(pidFile));
+  console.error('pidFile content:', existsSync(pidFile) ? readFileSync(pidFile, 'utf8') : '<missing>');
+  try {
+    const taskStatus = await evaluate(
+      `window.nova.task.status ? window.nova.task.status('slow').then((r)=>r) : 'no-status-api'`,
+    );
+    console.error('task.status detail:', JSON.stringify(taskStatus?.result?.value ?? taskStatus));
+  } catch (error) {
+    console.error('task.status detail: <unavailable>', error instanceof Error ? error.message : String(error));
+  }
   socket.close();
   app.kill();
   rmSync(root, { recursive: true, force: true });
+  profile.cleanup();
   process.exit(1);
 }
 
