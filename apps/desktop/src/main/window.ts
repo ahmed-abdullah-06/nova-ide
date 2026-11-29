@@ -35,6 +35,11 @@ function getAllowedNavigationUrl(): string {
   ).href;
 }
 
+function normalizeFilePathname(url: URL): string {
+  if (url.protocol !== 'file:') return url.pathname;
+  return url.pathname.replace(/^\/([a-zA-Z]):\//, (_, drive: string) => `/${drive.toUpperCase()}:/`);
+}
+
 function isAllowedNavigationUrl(url: string): boolean {
   let expected: URL;
   let actual: URL;
@@ -44,7 +49,12 @@ function isAllowedNavigationUrl(url: string): boolean {
   } catch {
     return false;
   }
-  return actual.origin === expected.origin && actual.pathname === expected.pathname;
+  return (
+    actual.origin === expected.origin &&
+    normalizeFilePathname(actual) === normalizeFilePathname(expected) &&
+    actual.search === expected.search &&
+    actual.hash === expected.hash
+  );
 }
 
 /**

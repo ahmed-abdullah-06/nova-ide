@@ -22,8 +22,20 @@ function getPackagedRendererUrl(): string {
   ).href;
 }
 
-function sameOriginAndPath(expected: URL, actual: URL): boolean {
-  return actual.origin === expected.origin && actual.pathname === expected.pathname;
+function normalizePathname(url: URL): string {
+  if (url.protocol !== 'file:') return url.pathname;
+  // Windows file URLs may differ only by drive-letter case; normalize for
+  // comparison while still requiring exact path segments otherwise.
+  return url.pathname.replace(/^\/([a-zA-Z]):\//, (_, drive: string) => `/${drive.toUpperCase()}:/`);
+}
+
+function sameTrustedRendererUrl(expected: URL, actual: URL): boolean {
+  if (actual.origin !== expected.origin) return false;
+  if (normalizePathname(actual) !== normalizePathname(expected)) return false;
+  // Dev server URLs must not carry query/hash; packaged file URL has none.
+  if (actual.search !== expected.search) return false;
+  if (actual.hash !== expected.hash) return false;
+  return true;
 }
 
 /**
@@ -57,11 +69,11 @@ export function isTrustedOrigin(url: string | undefined): boolean {
   const devUrl = getAllowedRendererUrl();
   if (devUrl !== null) {
     try {
-      return sameOriginAndPath(new URL(devUrl), actual);
+      return sameTrustedRendererUrl(new URL(devUrl), actual);
     } catch {
       return false;
     }
   }
 
-  return sameOriginAndPath(new URL(getPackagedRendererUrl()), actual);
+  return sameTrustedRendererUrl(new URL(getPackagedRendererUrl()), actual);
 }
