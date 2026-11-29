@@ -223,6 +223,26 @@ describe('resolveInWorkspace', () => {
     await rm(dangling, { force: true });
   });
 
+  it('rejects a chained dangling symlink that escapes the workspace', async () => {
+    const hop = path.join(root, 'hop-link');
+    const link = path.join(root, 'chained-link');
+    try {
+      await symlink(path.join(outside, 'never-created.txt'), hop, 'junction');
+      await symlink(hop, link, 'junction');
+    } catch {
+      console.log('SKIP  chained dangling link not creatable without privilege');
+      canLink = false;
+      await rm(link, { force: true });
+      await rm(hop, { force: true });
+      return;
+    }
+    const result = await resolveInWorkspace(root, link);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe('OUTSIDE_WORKSPACE');
+    await rm(link, { force: true });
+    await rm(hop, { force: true });
+  });
+
   it('accepts a symlink that stays inside the workspace', async () => {
     const link = path.join(root, 'inner-link');
     try {

@@ -127,6 +127,7 @@ function joinTail(base: string, tail: readonly string[]): string {
  */
 async function canonicalize(absPath: string): Promise<CanonicalResult> {
   const tail: string[] = [];
+  const seenLinks = new Set<string>();
   let current = absPath;
 
   for (;;) {
@@ -164,9 +165,16 @@ async function canonicalize(absPath: string): Promise<CanonicalResult> {
 
       if (stat !== null && stat.isSymbolicLink()) {
         try {
+          const key = comparable(current);
+          if (seenLinks.has(key)) {
+            return fsFail('INVALID_PATH', 'Cannot resolve symbolic link');
+          }
+          seenLinks.add(key);
           const linkText = await fs.readlink(current);
-          const linkTarget = path.resolve(path.dirname(current), linkText);
-          return { ok: true, value: joinTail(linkTarget, tail) };
+          // Resolve the link target and continue canonicalization so chained
+          // dangling symlinks cannot smuggle a tail outside the workspace.
+          current = path.resolve(path.dirname(current), linkText);
+          continue;
         } catch (linkError) {
           return mapFsError(linkError, 'Cannot resolve symbolic link');
         }
