@@ -15,8 +15,6 @@
  * The renderer cannot choose the executable, the model or the engine: it
  * only sends the samples of the recording that the user made.
  */
-import { promises as fs } from 'node:fs';
-import path from 'node:path';
 import {
   MAX_AUDIO_BYTES,
   MIN_RECORDING_SECONDS,
@@ -29,17 +27,11 @@ import {
 import { EngineError, LocalSpeechEngine } from './localEngine';
 import { buildEngineArgs } from './transcript';
 import { encodeWav } from './wav';
-import type { VoiceSettingsStore } from './voiceSettings';
-
-/** True when the path names a file that exists. */
-export async function isExistingFile(pathValue: string): Promise<boolean> {
-  try {
-    const stats = await fs.stat(pathValue);
-    return stats.isFile();
-  } catch {
-    return false;
-  }
-}
+import {
+  isExistingFile,
+  resolveStoredGrantPath,
+  type VoiceSettingsStore,
+} from './voiceSettings';
 
 /** The options of the service (the engine is injected in the tests). */
 export interface VoiceServiceOptions {
@@ -91,7 +83,23 @@ export class VoiceService {
     samples: Int16Array,
     meta: { truncated?: boolean; cloudApproved?: boolean } = {},
   ): Promise<VoiceResult<VoiceTranscript>> {
-    const settings = await this.options.settings.get();
+    const stored = await this.options.settings.getStored();
+    const settings: VoiceSettings = {
+      enabled: stored.enabled,
+      engine: stored.engine,
+      voice: stored.voice,
+      rate: stored.rate,
+      pushToTalkKey: stored.pushToTalkKey,
+      engineGrant: stored.engineGrant
+        ? { id: stored.engineGrant.id, label: stored.engineGrant.label }
+        : null,
+      modelGrant: stored.modelGrant
+        ? { id: stored.modelGrant.id, label: stored.modelGrant.label }
+        : null,
+      maxRecordingSeconds: stored.maxRecordingSeconds,
+      readCodeBlocks: stored.readCodeBlocks,
+      needsRepick: stored.needsRepick,
+    };
     if (!settings.enabled) {
       return {
         ok: false,
@@ -154,35 +162,37 @@ export class VoiceService {
         message: 'A speech recognition is still running.',
       };
     }
-    if (
-      settings.enginePath.length === 0 ||
-      !path.isAbsolute(settings.enginePath) ||
-      !(await this.isFile(settings.enginePath))
-    ) {
+    if (settings.needsRepick) {
       return {
         ok: false,
         code: 'no-engine',
         message:
-          'The local speech engine was not found. Set its path in the voice settings.',
+          'Voice engine/model paths from older settings are no longer used. Re-pick the engine and model in Voice settings.',
       };
     }
-    if (
-      settings.modelPath.length === 0 ||
-      !path.isAbsolute(settings.modelPath) ||
-      !(await this.isFile(settings.modelPath))
-    ) {
+    const enginePath = resolveStoredGrantPath(stored, 'engine');
+    const modelPath = resolveStoredGrantPath(stored, 'model');
+    if (!enginePath || !(await this.isFile(enginePath))) {
+      return {
+        ok: false,
+        code: 'no-engine',
+        message:
+          'The local speech engine was not found. Pick it again in the voice settings.',
+      };
+    }
+    if (!modelPath || !(await this.isFile(modelPath))) {
       return {
         ok: false,
         code: 'no-model',
         message:
-          'The speech model was not found. Download or choose a model in the voice settings.',
+          'The speech model was not found. Pick it again in the voice settings.',
       };
     }
 
     try {
       const text = await this.engine.transcribe(encodeWav(samples), {
-        executable: settings.enginePath,
-        args: buildEngineArgs(settings.engineArgs, settings.modelPath),
+        executable: enginePath,
+        args: buildEngineArgs(stored.engineArgs, modelPath),
         timeoutMs: TRANSCRIPTION_TIMEOUT_MS,
       });
       return {

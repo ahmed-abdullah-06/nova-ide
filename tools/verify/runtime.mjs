@@ -3178,22 +3178,52 @@ async function main() {
       'System32',
       'cmd.exe',
     );
+    // In NOVA_VERIFY mode the main process reads picker selections from this file.
+    writeFileSync(
+      path.join(profile.dir, 'voice-verify-picks.json'),
+      JSON.stringify({ engine: mockEngine, model: mockModel }, null, 2),
+      'utf8',
+    );
+    // Seed safe fixed args for the mock engine; renderer cannot set args.
+    writeFileSync(
+      path.join(profile.dir, 'voice-settings.json'),
+      JSON.stringify(
+        {
+          version: 2,
+          settings: {
+            enabled: true,
+            engine: 'local',
+            voice: '',
+            rate: 1,
+            pushToTalkKey: 'F8',
+            engineGrant: null,
+            modelGrant: null,
+            engineArgs: ['/c', 'echo NOVA_VERIFY_TRANSCRIPT'],
+            maxRecordingSeconds: 5,
+            readCodeBlocks: false,
+            needsRepick: false,
+          },
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    );
     const engineConfigured = await session.evaluate(
       `(async () => {
+        const enginePick = await window.nova.voice.pickFile('engine');
+        const modelPick = await window.nova.voice.pickFile('model');
         const current = await window.nova.voice.settings();
-        const next = {
+        const saved = await window.nova.voice.saveSettings({
           ...current,
           enabled: true,
           engine: 'local',
-          enginePath: ${JSON.stringify(mockEngine)},
-          engineArgs: ['/c', 'echo NOVA_VERIFY_TRANSCRIPT'],
-          modelPath: ${JSON.stringify(mockModel)},
-          modelId: 'verify',
           maxRecordingSeconds: 5,
-        };
-        const saved = await window.nova.voice.saveSettings(next);
-        return saved.enabled === true && saved.engine === 'local' &&
-          saved.enginePath === ${JSON.stringify(mockEngine)};
+        });
+        return enginePick.ok === true && enginePick.value?.label === 'cmd.exe' &&
+          modelPick.ok === true && modelPick.value?.label === 'voice-mock-model.bin' &&
+          saved.enabled === true && saved.engine === 'local' &&
+          saved.engineGrant?.id && saved.modelGrant?.id;
       })()`,
     );
     check(
@@ -3337,9 +3367,9 @@ async function main() {
     const voiceRestored = await session.evaluate(
       `window.nova.voice.settings()
         .then((s) => window.nova.voice.saveSettings({
-          ...s, enabled: false, engine: 'none', enginePath: '', modelPath: ''
+          ...s, enabled: false, engine: 'none', engineGrant: null, modelGrant: null, needsRepick: false
         }))
-        .then((s) => s.enabled === false && s.engine === 'none')`,
+        .then((s) => s.enabled === false && s.engine === 'none' && s.engineGrant === null && s.modelGrant === null)`,
     );
     check('the voice settings are restored after verification', voiceRestored === true);
 

@@ -10,6 +10,7 @@
  * edited file cannot widen the risk.
  */
 import { app } from 'electron';
+import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { parsePushToTalkKey } from '../../shared/pushToTalk';
@@ -18,6 +19,7 @@ import {
   defaultVoiceSettings,
   MAX_PUSH_TO_TALK_CHARS,
   type SpeechEngine,
+  type VoiceFileGrant,
   type VoiceSettings,
 } from '../../shared/voice-types';
 
@@ -61,16 +63,51 @@ function boundedArgs(value: unknown, fallback: readonly string[]): string[] {
   return value.map((entry) => entry as string);
 }
 
-/**
- * Reads the settings of the voice assistant from an unknown value.
- *
- * Every field is checked on its own; a broken field does not discard the
- * rest.
- */
-export function sanitizeVoiceSettings(input: unknown): VoiceSettings {
+type StoredGrant = VoiceFileGrant & { path: string };
+
+interface StoredVoiceSettings {
+  enabled: boolean;
+  engine: SpeechEngine;
+  voice: string;
+  rate: number;
+  pushToTalkKey: string;
+  engineGrant: StoredGrant | null;
+  modelGrant: StoredGrant | null;
+  /** Main-owned args template; renderer cannot set this. */
+  engineArgs: string[];
+  maxRecordingSeconds: number;
+  readCodeBlocks: boolean;
+  needsRepick: boolean;
+}
+
+const DEFAULT_ENGINE_ARGS = ['-m', '{model}', '-f', '-', '-nt'] as const;
+
+function hasLegacyPaths(source: Record<string, unknown>): boolean {
+  return (
+    (typeof source.enginePath === 'string' && source.enginePath.length > 0) ||
+    (typeof source.modelPath === 'string' && source.modelPath.length > 0) ||
+    Array.isArray(source.engineArgs)
+  );
+}
+
+function isBoundedRawString(value: unknown, limit: number): value is string {
+  return typeof value === 'string' && value.length <= limit;
+}
+
+function sanitizeGrant(input: unknown): StoredGrant | null {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) return null;
+  const value = input as Record<string, unknown>;
+  if (!isBoundedRawString(value.id, 128) || value.id.length === 0) return null;
+  if (!isBoundedRawString(value.label, 256) || value.label.length === 0) return null;
+  if (!isBoundedRawString(value.path, 1024) || value.path.length === 0) return null;
+  if (!path.isAbsolute(value.path)) return null;
+  return { id: value.id, label: value.label, path: value.path };
+}
+
+function sanitizeStoredVoiceSettings(input: unknown): StoredVoiceSettings {
   const defaults = defaultVoiceSettings();
   if (typeof input !== 'object' || input === null) {
-    return defaults;
+    return { ...defaults, engineGrant: null, modelGrant: null, engineArgs: [...DEFAULT_ENGINE_ARGS] };
   }
   const source = input as Record<string, unknown>;
   const engine = ENGINES.includes(source.engine as SpeechEngine)
@@ -81,6 +118,11 @@ export function sanitizeVoiceSettings(input: unknown): VoiceSettings {
     MAX_PUSH_TO_TALK_CHARS,
     defaults.pushToTalkKey,
   );
+  const legacy = hasLegacyPaths(source);
+  const engineArgs =
+    process.env.NOVA_VERIFY === '1'
+      ? boundedArgs(source.engineArgs, DEFAULT_ENGINE_ARGS)
+      : [...DEFAULT_ENGINE_ARGS];
   return {
     enabled: source.enabled === true,
     engine,
@@ -90,10 +132,9 @@ export function sanitizeVoiceSettings(input: unknown): VoiceSettings {
       parsePushToTalkKey(pushToTalkKey) !== null
         ? pushToTalkKey
         : defaults.pushToTalkKey,
-    enginePath: boundedString(source.enginePath, 1024, defaults.enginePath),
-    engineArgs: boundedArgs(source.engineArgs, defaults.engineArgs),
-    modelId: boundedString(source.modelId, 64, defaults.modelId),
-    modelPath: boundedString(source.modelPath, 1024, defaults.modelPath),
+    engineGrant: legacy ? null : sanitizeGrant(source.engineGrant),
+    modelGrant: legacy ? null : sanitizeGrant(source.modelGrant),
+    engineArgs,
     maxRecordingSeconds: Math.round(
       boundedNumber(
         source.maxRecordingSeconds,
@@ -103,35 +144,98 @@ export function sanitizeVoiceSettings(input: unknown): VoiceSettings {
       ),
     ),
     readCodeBlocks: source.readCodeBlocks === true,
+    needsRepick: legacy || source.needsRepick === true,
   };
 }
 
-/**
- * Checks the paths of the settings before they are stored.
- *
- * A path that the user typed by hand must be absolute, so the engine is
- * never looked up in the working directory of the application (which an
- * attacker may control). The existence is checked again when a recording
- * is recognised: a file that disappears in the meantime is refused there.
- *
- * @returns The message of the first invalid path, or null when both are
- * acceptable.
- */
-export function validateVoicePaths(settings: VoiceSettings): string | null {
-  for (const [label, value] of [
-    ['engine', settings.enginePath],
-    ['model', settings.modelPath],
-  ] as const) {
-    if (value.length > 0 && !path.isAbsolute(value)) {
-      return `The path of the ${label} must be absolute.`;
-    }
+function toPublicSettings(stored: StoredVoiceSettings): VoiceSettings {
+  return {
+    enabled: stored.enabled,
+    engine: stored.engine,
+    voice: stored.voice,
+    rate: stored.rate,
+    pushToTalkKey: stored.pushToTalkKey,
+    engineGrant: stored.engineGrant
+      ? { id: stored.engineGrant.id, label: stored.engineGrant.label }
+      : null,
+    modelGrant: stored.modelGrant
+      ? { id: stored.modelGrant.id, label: stored.modelGrant.label }
+      : null,
+    maxRecordingSeconds: stored.maxRecordingSeconds,
+    readCodeBlocks: stored.readCodeBlocks,
+    needsRepick: stored.needsRepick,
+  };
+}
+
+function sanitizePublicGrant(input: unknown): VoiceFileGrant | null {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) return null;
+  const value = input as Record<string, unknown>;
+  if (!isBoundedRawString(value.id, 128) || value.id.length === 0) return null;
+  if (!isBoundedRawString(value.label, 256) || value.label.length === 0) return null;
+  if ('path' in value) return null;
+  return { id: value.id, label: value.label };
+}
+
+export function sanitizeVoiceSettings(input: unknown): VoiceSettings {
+  const defaults = defaultVoiceSettings();
+  if (typeof input !== 'object' || input === null) return defaults;
+  const source = input as Record<string, unknown>;
+  const engine = ENGINES.includes(source.engine as SpeechEngine)
+    ? (source.engine as SpeechEngine)
+    : defaults.engine;
+  const pushToTalkKey = boundedString(
+    source.pushToTalkKey,
+    MAX_PUSH_TO_TALK_CHARS,
+    defaults.pushToTalkKey,
+  );
+  const legacy = hasLegacyPaths(source);
+  return {
+    enabled: source.enabled === true,
+    engine,
+    voice: boundedString(source.voice, 200, defaults.voice),
+    rate: Math.round(boundedNumber(source.rate, 0.5, 2, defaults.rate) * 100) / 100,
+    pushToTalkKey:
+      parsePushToTalkKey(pushToTalkKey) !== null ? pushToTalkKey : defaults.pushToTalkKey,
+    engineGrant: legacy ? null : sanitizePublicGrant(source.engineGrant),
+    modelGrant: legacy ? null : sanitizePublicGrant(source.modelGrant),
+    maxRecordingSeconds: Math.round(
+      boundedNumber(
+        source.maxRecordingSeconds,
+        MIN_SETTING_SECONDS,
+        MAX_SETTING_SECONDS,
+        defaults.maxRecordingSeconds,
+      ),
+    ),
+    readCodeBlocks: source.readCodeBlocks === true,
+    needsRepick: legacy || source.needsRepick === true,
+  };
+}
+
+export function isUnsafeVoicePickBasename(filePath: string): boolean {
+  return path.basename(filePath).startsWith('-');
+}
+
+export function createVoiceFileGrant(filePath: string): StoredGrant {
+  const label = path.basename(filePath);
+  return { id: randomUUID(), label, path: filePath };
+}
+
+export async function isExistingFile(pathValue: string): Promise<boolean> {
+  try {
+    const stats = await fs.stat(pathValue);
+    return stats.isFile();
+  } catch {
+    return false;
   }
-  return null;
+}
+
+export function defaultEngineArgs(): readonly string[] {
+  return DEFAULT_ENGINE_ARGS;
 }
 
 /** The store of the voice settings. */
 export class VoiceSettingsStore {
-  private cache: VoiceSettings | null = null;
+  private cache: StoredVoiceSettings | null = null;
 
   /** The path of the file in the user data directory. */
   private get filePath(): string {
@@ -139,30 +243,23 @@ export class VoiceSettingsStore {
   }
 
   /** The settings (read from the disk on first use). */
-  async load(): Promise<VoiceSettings> {
+  private async loadStored(): Promise<StoredVoiceSettings> {
     if (this.cache !== null) {
       return this.cache;
     }
     const recovered = await readJsonWithBackup(
       this.filePath,
       'settings',
-      sanitizeVoiceSettings,
-      defaultVoiceSettings(),
+      sanitizeStoredVoiceSettings,
+      sanitizeStoredVoiceSettings(defaultVoiceSettings()),
       'voice settings',
     );
     this.cache = recovered.value;
     return this.cache;
   }
 
-  /** The settings that are stored right now. */
-  async get(): Promise<VoiceSettings> {
-    return this.load();
-  }
-
-  /** Stores the settings (already sanitized). */
-  async save(input: unknown): Promise<VoiceSettings> {
-    const next = sanitizeVoiceSettings(input);
-    const file = { version: 1, settings: next };
+  private async saveStored(next: StoredVoiceSettings): Promise<StoredVoiceSettings> {
+    const file = { version: 2, settings: next };
     try {
       await fs.mkdir(path.dirname(this.filePath), { recursive: true });
       await fs.writeFile(this.filePath, JSON.stringify(file, null, 2), 'utf8');
@@ -175,4 +272,89 @@ export class VoiceSettingsStore {
     }
     return next;
   }
+
+  /** The settings that are stored right now (opaque grants only). */
+  async get(): Promise<VoiceSettings> {
+    return toPublicSettings(await this.loadStored());
+  }
+
+  async getStored(): Promise<StoredVoiceSettings> {
+    return this.loadStored();
+  }
+
+  async save(input: unknown): Promise<VoiceSettings> {
+    const current = await this.loadStored();
+    const defaults = defaultVoiceSettings();
+    if (typeof input !== 'object' || input === null) {
+      return this.get();
+    }
+    const source = input as Record<string, unknown>;
+    const engine = ENGINES.includes(source.engine as SpeechEngine)
+      ? (source.engine as SpeechEngine)
+      : defaults.engine;
+    const pushToTalkKey = boundedString(
+      source.pushToTalkKey,
+      MAX_PUSH_TO_TALK_CHARS,
+      defaults.pushToTalkKey,
+    );
+    const engineGrant = grantIdMatches(source.engineGrant, current.engineGrant)
+      ? current.engineGrant
+      : null;
+    const modelGrant = grantIdMatches(source.modelGrant, current.modelGrant)
+      ? current.modelGrant
+      : null;
+    const next: StoredVoiceSettings = {
+      enabled: source.enabled === true,
+      engine,
+      voice: boundedString(source.voice, 200, defaults.voice),
+      rate: Math.round(boundedNumber(source.rate, 0.5, 2, defaults.rate) * 100) / 100,
+      pushToTalkKey:
+        parsePushToTalkKey(pushToTalkKey) !== null
+          ? pushToTalkKey
+          : defaults.pushToTalkKey,
+      engineGrant,
+      modelGrant,
+      engineArgs: [...DEFAULT_ENGINE_ARGS],
+      maxRecordingSeconds: Math.round(
+        boundedNumber(
+          source.maxRecordingSeconds,
+          MIN_SETTING_SECONDS,
+          MAX_SETTING_SECONDS,
+          defaults.maxRecordingSeconds,
+        ),
+      ),
+      readCodeBlocks: source.readCodeBlocks === true,
+      needsRepick:
+        hasLegacyPaths(source) ||
+        source.needsRepick === true ||
+        (current.needsRepick && (engineGrant === null || modelGrant === null)),
+    };
+    return toPublicSettings(await this.saveStored(next));
+  }
+
+  async setGrant(kind: 'engine' | 'model', grant: StoredGrant): Promise<VoiceSettings> {
+    const current = await this.loadStored();
+    const next: StoredVoiceSettings = {
+      ...current,
+      engineGrant: kind === 'engine' ? grant : current.engineGrant,
+      modelGrant: kind === 'model' ? grant : current.modelGrant,
+    };
+    next.needsRepick = next.engineGrant === null || next.modelGrant === null ? current.needsRepick : false;
+    return toPublicSettings(await this.saveStored(next));
+  }
+}
+
+function grantIdMatches(input: unknown, current: StoredGrant | null): boolean {
+  if (current === null) return false;
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) return false;
+  const id = (input as Record<string, unknown>).id;
+  return typeof id === 'string' && id === current.id;
+}
+
+export function resolveStoredGrantPath(
+  settings: StoredVoiceSettings,
+  kind: 'engine' | 'model',
+): string | null {
+  const grant = kind === 'engine' ? settings.engineGrant : settings.modelGrant;
+  return grant?.path ?? null;
 }

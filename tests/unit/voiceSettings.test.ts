@@ -6,7 +6,6 @@
  * against a keyboard event; the bindings are pure, so the tests need no
  * keyboard and no window.
  */
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PUSH_TO_TALK_KEY,
@@ -19,11 +18,10 @@ import {
 } from '../../apps/desktop/src/shared/pushToTalk';
 import {
   defaultVoiceSettings,
-  type VoiceSettings,
 } from '../../apps/desktop/src/shared/voice-types';
 import {
+  isUnsafeVoicePickBasename,
   sanitizeVoiceSettings,
-  validateVoicePaths,
 } from '../../apps/desktop/src/main/voice/voiceSettings';
 
 /** One keyboard event with sane defaults. */
@@ -204,20 +202,24 @@ describe('the voice settings', () => {
     expect('readAloud' in settings).toBe(false);
   });
 
-  it('accepts a path that is absolute and refuses a relative one', () => {
-    const base = defaultVoiceSettings();
-    const absolute: VoiceSettings = {
-      ...base,
-      enginePath: path.resolve('whisper-cli.exe'),
-      modelPath: path.resolve('ggml-base.bin'),
-    };
-    expect(validateVoicePaths(absolute)).toBeNull();
-    expect(validateVoicePaths(base)).toBeNull();
-    expect(
-      validateVoicePaths({ ...base, enginePath: 'whisper-cli.exe' }),
-    ).toContain('absolute');
-    expect(validateVoicePaths({ ...base, modelPath: 'models/base.bin' })).toContain(
-      'absolute',
-    );
+  it('ignores legacy enginePath/modelPath/engineArgs and marks repick', () => {
+    const settings = sanitizeVoiceSettings({
+      ...defaultVoiceSettings(),
+      enginePath: '/tmp/engine',
+      modelPath: '/tmp/model.bin',
+      engineArgs: ['-m', '{model}'],
+    }) as unknown as Record<string, unknown>;
+    expect(settings.engineGrant).toBeNull();
+    expect(settings.modelGrant).toBeNull();
+    expect(settings.needsRepick).toBe(true);
+    expect('enginePath' in settings).toBe(false);
+    expect('modelPath' in settings).toBe(false);
+    expect('engineArgs' in settings).toBe(false);
+  });
+
+  it('rejects picker basenames starting with dash', () => {
+    expect(isUnsafeVoicePickBasename('/tmp/-evil.bin')).toBe(true);
+    expect(isUnsafeVoicePickBasename('C:\\\\voice\\\\-engine.exe')).toBe(true);
+    expect(isUnsafeVoicePickBasename('/tmp/model.bin')).toBe(false);
   });
 });

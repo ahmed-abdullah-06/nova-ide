@@ -9,7 +9,7 @@
  * There is no automatic reading of an answer: the model may never start
  * the speech by itself. The user presses "Read aloud" on the answer.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   DEFAULT_PUSH_TO_TALK_KEY,
   describePushToTalkEvent,
@@ -69,10 +69,7 @@ export function VoiceSettingsPanel({
     setSaved(false);
   };
 
-  const engineArgs = useMemo(
-    () => (draft === null ? '' : draft.engineArgs.join(' ')),
-    [draft],
-  );
+  // engine args are no longer renderer-editable; main uses a fixed safe template.
 
   if (draft === null) {
     return (
@@ -124,15 +121,21 @@ export function VoiceSettingsPanel({
         />
       </FieldRow>
 
+      {draft.needsRepick ? (
+        <p className="ai-settings__error" role="status">
+          Older voice engine/model paths were ignored for security. Re-pick the engine and model using the buttons below.
+        </p>
+      ) : null}
+
       {draft.engine === 'local' ? (
         <>
           <div className="ai-settings__row">
             <Input
               className="ai-settings__key"
-              aria-label="Path of the speech engine"
-              placeholder="Path of the speech engine (whisper-cli.exe)"
-              value={draft.enginePath}
-              onChange={(event) => update({ enginePath: event.target.value })}
+              aria-label="Speech engine"
+              readOnly
+              placeholder="Pick a local speech engine executable"
+              value={draft.engineGrant?.label ?? ''}
             />
             <Button
               size="sm"
@@ -140,20 +143,23 @@ export function VoiceSettingsPanel({
               onClick={async () => {
                 const picked = await state.pickFile('engine');
                 if (picked !== null) {
-                  update({ enginePath: picked });
+                  setDraft((current) =>
+                    current === null ? current : { ...current, engineGrant: picked, needsRepick: current.modelGrant === null ? current.needsRepick : false },
+                  );
+                  setSaved(false);
                 }
               }}
             >
-              Browse…
+              Pick engine…
             </Button>
           </div>
           <div className="ai-settings__row">
             <Input
               className="ai-settings__key"
-              aria-label="Path of the speech model"
-              placeholder="Path of the speech model (ggml-base.bin)"
-              value={draft.modelPath}
-              onChange={(event) => update({ modelPath: event.target.value })}
+              aria-label="Speech model"
+              readOnly
+              placeholder="Pick a local speech model file"
+              value={draft.modelGrant?.label ?? ''}
             />
             <Button
               size="sm"
@@ -161,39 +167,23 @@ export function VoiceSettingsPanel({
               onClick={async () => {
                 const picked = await state.pickFile('model');
                 if (picked !== null) {
-                  update({ modelPath: picked });
+                  setDraft((current) =>
+                    current === null ? current : { ...current, modelGrant: picked, needsRepick: current.engineGrant === null ? current.needsRepick : false },
+                  );
+                  setSaved(false);
                 }
               }}
             >
-              Browse…
+              Pick model…
             </Button>
           </div>
           <p className="ai-settings__off">
             The audio is written to the standard input of the engine and never
             to the disk. The application never downloads an engine or a model:
-            both files must already be on this machine.
+            both files must already be on this machine. The executable path is
+            chosen by the system picker and stored by the main process; the UI
+            does not accept typed paths.
           </p>
-          <details className="voice-settings__advanced">
-            <summary>Advanced arguments</summary>
-            <div className="ai-settings__row">
-              <Input
-                className="ai-settings__key"
-                aria-label="Arguments of the speech engine"
-                value={engineArgs}
-                onChange={(event) =>
-                  update({
-                    engineArgs: event.target.value
-                      .split(/\s+/)
-                      .filter((part) => part.length > 0),
-                  })
-                }
-              />
-            </div>
-            <p className="ai-settings__off">
-              One argument per word; <code>{'{model}'}</code> is replaced with
-              the path of the model.
-            </p>
-          </details>
         </>
       ) : null}
 

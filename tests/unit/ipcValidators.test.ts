@@ -125,6 +125,9 @@ describe('IPC argument validators', () => {
     expect(() =>
       assertVoiceSettings([{ ...settings, engine: 'cloud' }]),
     ).not.toThrow();
+    expect(() =>
+      assertVoiceSettings([{ ...settings, engineGrant: { id: 'e1', label: 'engine.exe' } }]),
+    ).not.toThrow();
     // A wrong shape is rejected before the sanitizer runs.
     expect(() => assertVoiceSettings([null])).toThrow();
     expect(() => assertVoiceSettings([[]])).toThrow();
@@ -132,11 +135,11 @@ describe('IPC argument validators', () => {
     expect(() => assertVoiceSettings([{ ...settings, enabled: 'yes' }])).toThrow();
     expect(() => assertVoiceSettings([{ ...settings, rate: 9 }])).toThrow();
     expect(() => assertVoiceSettings([{ ...settings, rate: Number.NaN }])).toThrow();
-    expect(() => assertVoiceSettings([{ ...settings, engineArgs: [1] }])).toThrow();
-    expect(() => assertVoiceSettings([{ ...settings, engineArgs: 'x' }])).toThrow();
-    expect(() =>
-      assertVoiceSettings([{ ...settings, modelPath: 'x'.repeat(2000) }]),
-    ).toThrow();
+    // Renderer-supplied paths/args are never accepted.
+    expect(() => assertVoiceSettings([{ ...settings, enginePath: 'C:\\e.exe' }])).toThrow();
+    expect(() => assertVoiceSettings([{ ...settings, modelPath: 'C:\\m.bin' }])).toThrow();
+    expect(() => assertVoiceSettings([{ ...settings, engineArgs: ['-m', '{model}'] }])).toThrow();
+    expect(() => assertVoiceSettings([{ ...settings, engineGrant: { id: 'e1', label: 'e', path: 'C:\\e.exe' } }])).toThrow();
     expect(() =>
       assertVoiceSettings([{ ...settings, maxRecordingSeconds: 3 }]),
     ).toThrow();

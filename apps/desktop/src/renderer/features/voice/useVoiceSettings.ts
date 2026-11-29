@@ -6,7 +6,7 @@
  * and stores it. A failed write is shown to the user, never hidden.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { VoiceSettings } from '../../../shared/voice-types';
+import type { VoiceFileGrant, VoiceSettings } from '../../../shared/voice-types';
 
 /** What the settings panel uses. */
 export interface VoiceSettingsState {
@@ -23,7 +23,7 @@ export interface VoiceSettingsState {
   /** Sends the settings to the main process; returns the stored value. */
   save: (next: VoiceSettings) => Promise<VoiceSettings | null>;
   /** Lets the user pick the engine or the model; null when cancelled. */
-  pickFile: (kind: 'engine' | 'model') => Promise<string | null>;
+  pickFile: (kind: 'engine' | 'model') => Promise<VoiceFileGrant | null>;
 }
 
 export function useVoiceSettings(): VoiceSettingsState {
@@ -102,7 +102,7 @@ export function useVoiceSettings(): VoiceSettingsState {
   );
 
   const pickFile = useCallback(
-    async (kind: 'engine' | 'model'): Promise<string | null> => {
+    async (kind: 'engine' | 'model'): Promise<VoiceFileGrant | null> => {
       const voice = window.nova?.voice;
       if (voice === undefined) {
         setError('The voice assistant is not available in this window.');
@@ -113,6 +113,25 @@ export function useVoiceSettings(): VoiceSettingsState {
         if (!result.ok) {
           setError(result.message);
           return null;
+        }
+        if (result.value !== null) {
+          setSettings((current) =>
+            current === null
+              ? current
+              : {
+                  ...current,
+                  engineGrant: kind === 'engine' ? result.value : current.engineGrant,
+                  modelGrant: kind === 'model' ? result.value : current.modelGrant,
+                  needsRepick:
+                    kind === 'engine'
+                      ? current.modelGrant !== null
+                        ? false
+                        : current.needsRepick
+                      : current.engineGrant !== null
+                        ? false
+                        : current.needsRepick,
+                },
+          );
         }
         return result.value;
       } catch {

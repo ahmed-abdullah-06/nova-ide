@@ -19,7 +19,15 @@
 /** The engine that recognises the speech. */
 export type SpeechEngine = 'none' | 'local' | 'cloud';
 
-/** The settings of the voice assistant. */
+/** A picker grant issued by the main process for a local voice file. */
+export interface VoiceFileGrant {
+  /** Opaque id; renderer never receives the underlying path. */
+  id: string;
+  /** Display label shown in UI (file name only, no full path). */
+  label: string;
+}
+
+/** Settings as seen by the renderer/preload boundary. */
 export interface VoiceSettings {
   /** False when the voice assistant is switched off completely. */
   enabled: boolean;
@@ -31,18 +39,19 @@ export interface VoiceSettings {
   rate: number;
   /** The key that starts the push-to-talk recording. */
   pushToTalkKey: string;
-  /** The path of the local speech engine (an executable). */
-  enginePath: string;
-  /** The arguments of the local speech engine (`{model}` is replaced). */
-  engineArgs: string[];
-  /** The speech model that the local engine uses. */
-  modelId: string;
-  /** The path of the speech model file on the disk. */
-  modelPath: string;
+  /** Opaque main-process grant for the local engine executable. */
+  engineGrant: VoiceFileGrant | null;
+  /** Opaque main-process grant for the local speech model file. */
+  modelGrant: VoiceFileGrant | null;
   /** The maximum length of one recording (seconds). */
   maxRecordingSeconds: number;
   /** True when the code blocks of an answer are read aloud too. */
   readCodeBlocks: boolean;
+  /**
+   * Set when legacy renderer-supplied paths were ignored on load.
+   * The user must re-pick engine/model through the main-process picker.
+   */
+  needsRepick: boolean;
 }
 
 /** The settings of the voice assistant when nothing was changed yet. */
@@ -53,14 +62,18 @@ export function defaultVoiceSettings(): VoiceSettings {
     voice: '',
     rate: 1,
     pushToTalkKey: 'F8',
-    enginePath: '',
-    engineArgs: ['-m', '{model}', '-f', '-', '-nt'],
-    modelId: '',
-    modelPath: '',
+    engineGrant: null,
+    modelGrant: null,
     maxRecordingSeconds: 60,
     readCodeBlocks: false,
+    needsRepick: false,
   };
 }
+
+/** Result of a main-process voice file picker. */
+export type VoicePickResult =
+  | { ok: true; value: VoiceFileGrant | null }
+  | { ok: false; code: 'UNKNOWN' | 'INVALID_PATH'; message: string };
 
 /** The result of a recognition. */
 export interface VoiceTranscript {

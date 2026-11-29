@@ -765,12 +765,27 @@ function isBoundedString(value: unknown, limit: number): boolean {
   return typeof value === 'string' && value.length <= limit;
 }
 
+function isOpaqueGrant(value: unknown): boolean {
+  if (value === null) return true;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  const id = record.id;
+  const label = record.label;
+  return (
+    typeof id === 'string' &&
+    isBoundedString(id, 128) &&
+    id.length > 0 &&
+    typeof label === 'string' &&
+    isBoundedString(label, 256) &&
+    label.length > 0 &&
+    !('path' in record)
+  );
+}
+
 /**
  * The settings of the voice assistant.
  *
- * The validator only rejects the wrong shape: the sanitizer in the main
- * process clamps the ranges and the lengths again, so a valid shape can
- * never widen the risk. It never accepts an unknown engine.
+ * Renderer-supplied absolute paths/args are never accepted; grants are opaque IDs.
  */
 export function assertVoiceSettings(
   args: unknown[],
@@ -806,21 +821,11 @@ export function assertVoiceSettings(
   if (!isBoundedString(settings.pushToTalkKey, MAX_PUSH_TO_TALK_CHARS)) {
     throw new Error('Expected the push-to-talk key');
   }
-  if (!isBoundedString(settings.enginePath, 1024)) {
-    throw new Error('Expected the path of the engine');
+  if ('enginePath' in settings || 'modelPath' in settings || 'engineArgs' in settings) {
+    throw new Error('Voice engine/model paths must be selected through the file picker');
   }
-  if (
-    !Array.isArray(settings.engineArgs) ||
-    settings.engineArgs.length > 16 ||
-    !settings.engineArgs.every((entry) => isBoundedString(entry, 512))
-  ) {
-    throw new Error('Expected the arguments of the engine');
-  }
-  if (!isBoundedString(settings.modelId, 64)) {
-    throw new Error('Expected the id of the model');
-  }
-  if (!isBoundedString(settings.modelPath, 1024)) {
-    throw new Error('Expected the path of the model');
+  if (!isOpaqueGrant(settings.engineGrant) || !isOpaqueGrant(settings.modelGrant)) {
+    throw new Error('Expected an opaque voice file grant');
   }
   if (
     typeof settings.maxRecordingSeconds !== 'number' ||
@@ -832,6 +837,9 @@ export function assertVoiceSettings(
   }
   if (typeof settings.readCodeBlocks !== 'boolean') {
     throw new Error('Expected the flag of the code blocks');
+  }
+  if (settings.needsRepick !== undefined && typeof settings.needsRepick !== 'boolean') {
+    throw new Error('Expected the repick flag');
   }
 }
 

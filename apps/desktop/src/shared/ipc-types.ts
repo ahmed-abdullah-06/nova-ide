@@ -26,6 +26,7 @@ import type {
   LocalModelDetails,
 } from './local-model-types';
 import type {
+  VoicePickResult,
   VoiceResult,
   VoiceSettings,
   VoiceTranscript,
@@ -556,7 +557,7 @@ export interface IpcInvokeMap {
   /** Lets the user pick the engine or the model file. */
   'voice:pick-file': {
     args: [kind: 'engine' | 'model'];
-    result: FsResult<string | null>;
+    result: VoicePickResult;
   };
   /**
    * Recognises the speech of one recording.
@@ -1199,7 +1200,7 @@ export interface NovaVoiceApi {
   /** Stores the settings (the main process sanitizes and validates). */
   saveSettings(settings: VoiceSettings): Promise<VoiceSettings>;
   /** Lets the user pick the engine or the model file. */
-  pickFile(kind: 'engine' | 'model'): Promise<FsResult<string | null>>;
+  pickFile(kind: 'engine' | 'model'): Promise<VoicePickResult>;
   /**
    * Recognises the speech of one recording.
    *

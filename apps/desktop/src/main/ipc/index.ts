@@ -6,6 +6,7 @@ import {
   shell,
   type IpcMainInvokeEvent,
 } from 'electron';
+import fs from 'node:fs';
 import path from 'node:path';
 import {
   IpcChannels,
@@ -103,7 +104,11 @@ import { PermissionController } from '../agent/permissionController';
 import { PermissionSettingsStore } from '../agent/permissionStore';
 import { recordingSessions } from '../voice/recording';
 import { VoiceService } from '../voice/voiceService';
-import { VoiceSettingsStore, validateVoicePaths } from '../voice/voiceSettings';
+import {
+  createVoiceFileGrant,
+  isUnsafeVoicePickBasename,
+  VoiceSettingsStore,
+} from '../voice/voiceSettings';
 
 /** Channels that take exactly one string argument. */
 const assertOneStringArg = assertOneString;
@@ -558,13 +563,6 @@ export function registerIpcHandlers(
     IpcChannels.voiceSettingsSet,
     assertVoiceSettings,
     async (settings) => {
-      // The engine and the model live outside the user data directory, so
-      // a relative path could resolve inside the working directory of the
-      // application. Such a path is refused before it is stored.
-      const message = validateVoicePaths(settings);
-      if (message !== null) {
-        throw new Error(message);
-      }
       return voiceSettings.save(settings);
     },
   );
@@ -573,21 +571,60 @@ export function registerIpcHandlers(
     assertVoicePickKind,
     async (kind: 'engine' | 'model') => {
       try {
-        const result = await dialog.showOpenDialog({
-          title:
-            kind === 'engine'
-              ? 'Choose the local speech engine'
-              : 'Choose the speech model',
-          properties: ['openFile'],
-          filters:
-            kind === 'engine'
-              ? [{ name: 'Executables', extensions: ['exe', 'bin'] }]
-              : [{ name: 'Speech models', extensions: ['bin', 'gguf', 'ggml'] }],
-        });
-        if (result.canceled || result.filePaths.length === 0) {
+        let picked: string | null = null;
+        if (process.env.NOVA_VERIFY === '1') {
+          const picksFile = path.join(app.getPath('userData'), 'voice-verify-picks.json');
+          try {
+            const raw = JSON.parse(await fs.promises.readFile(picksFile, 'utf8')) as Record<string, unknown>;
+            const candidate = raw[kind];
+            picked = typeof candidate === 'string' && candidate.length > 0 ? candidate : null;
+          } catch {
+            picked = null;
+          }
+        } else {
+          const result = await dialog.showOpenDialog({
+            title:
+              kind === 'engine'
+                ? 'Choose the local speech engine'
+                : 'Choose the speech model',
+            message:
+              kind === 'engine'
+                ? 'The selected executable will be run by A6 to transcribe recordings. Only pick a trusted local speech engine.'
+                : 'The selected speech model file will be used by the local speech engine.',
+            properties: ['openFile'],
+            filters:
+              kind === 'engine'
+                ? [{ name: 'Executables', extensions: ['exe', 'bin'] }]
+                : [{ name: 'Speech models', extensions: ['bin', 'gguf', 'ggml'] }],
+          });
+          if (result.canceled || result.filePaths.length === 0) {
+            return { ok: true as const, value: null };
+          }
+          picked = result.filePaths[0] ?? null;
+        }
+        if (typeof picked !== 'string' || picked.length === 0) {
           return { ok: true as const, value: null };
         }
-        return { ok: true as const, value: result.filePaths[0] ?? null };
+        if (!path.isAbsolute(picked)) {
+          return {
+            ok: false as const,
+            code: 'INVALID_PATH' as const,
+            message: 'The selected file path is invalid.',
+          };
+        }
+        if (isUnsafeVoicePickBasename(picked)) {
+          return {
+            ok: false as const,
+            code: 'INVALID_PATH' as const,
+            message: 'The selected file name must not start with "-".',
+          };
+        }
+        const grant = createVoiceFileGrant(picked);
+        await voiceSettings.setGrant(kind, grant);
+        return {
+          ok: true as const,
+          value: { id: grant.id, label: grant.label },
+        };
       } catch (error) {
         console.error(
           '[voice] the file could not be picked:',

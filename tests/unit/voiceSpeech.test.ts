@@ -163,8 +163,8 @@ describe('the settings of the voice assistant', () => {
       enabled: true,
       engine: 'local',
       rate: 1.5,
-      enginePath: path.resolve('engine.exe'),
-      modelPath: path.resolve('model.bin'),
+      engineGrant: { id: 'g1', label: 'engine.exe' },
+      modelGrant: { id: 'g2', label: 'model.bin' },
     };
     expect(sanitizeVoiceSettings(settings)).toEqual(settings);
   });
@@ -180,10 +180,15 @@ describe('the settings of the voice assistant', () => {
     expect(sanitizeVoiceSettings({ maxRecordingSeconds: 1 }).maxRecordingSeconds).toBe(5);
   });
 
-  it('rejects arguments that are too long or not strings', () => {
-    const defaults = defaultVoiceSettings().engineArgs;
-    expect(sanitizeVoiceSettings({ engineArgs: ['x'.repeat(600)] }).engineArgs).toEqual(defaults);
-    expect(sanitizeVoiceSettings({ engineArgs: ['ok', 42] }).engineArgs).toEqual(defaults);
+  it('ignores legacy renderer-supplied paths/args', () => {
+    const sanitized = sanitizeVoiceSettings({
+      enginePath: '/tmp/engine',
+      modelPath: '/tmp/model',
+      engineArgs: ['x'.repeat(600)],
+    });
+    expect(sanitized.engineGrant).toBeNull();
+    expect(sanitized.modelGrant).toBeNull();
+    expect(sanitized.needsRepick).toBe(true);
   });
 
   it('never enables the assistant from a string', () => {
@@ -192,12 +197,14 @@ describe('the settings of the voice assistant', () => {
 });
 
 describe('the voice service', () => {
+  const enginePath = path.resolve('whisper-cli.exe');
+  const modelPath = path.resolve('ggml-base.bin');
   const baseSettings = (): VoiceSettings => ({
     ...defaultVoiceSettings(),
     enabled: true,
     engine: 'local',
-    enginePath: path.resolve('whisper-cli.exe'),
-    modelPath: path.resolve('ggml-base.bin'),
+    engineGrant: { id: 'engine-1', label: 'whisper-cli.exe' },
+    modelGrant: { id: 'model-1', label: 'ggml-base.bin' },
   });
 
   function service(
@@ -213,8 +220,18 @@ describe('the voice service', () => {
     },
     localOnly = false,
   ): { service: VoiceService; engine: typeof engine } {
+    const stored = {
+      ...settings,
+      engineGrant: settings.engineGrant
+        ? { ...settings.engineGrant, path: enginePath }
+        : null,
+      modelGrant: settings.modelGrant
+        ? { ...settings.modelGrant, path: modelPath }
+        : null,
+    };
     const store = {
       get: async () => settings,
+      getStored: async () => stored,
       load: async () => settings,
       save: async () => settings,
     } as unknown as VoiceSettingsStore;
@@ -310,7 +327,7 @@ describe('the voice service', () => {
   it('refuses a missing executable or model', async () => {
     const missingEngine = await service({
       ...baseSettings(),
-      enginePath: '',
+      engineGrant: null,
     }).service.transcribe(new Int16Array(16000));
     expect(missingEngine.ok).toBe(false);
     if (!missingEngine.ok) {
@@ -318,7 +335,7 @@ describe('the voice service', () => {
     }
     const missingModel = await service({
       ...baseSettings(),
-      modelPath: '',
+      modelGrant: null,
     }).service.transcribe(new Int16Array(16000));
     expect(missingModel.ok).toBe(false);
     if (!missingModel.ok) {
