@@ -7,6 +7,8 @@
  *  - a message from an untrusted sender is rejected,
  *  - a channel outside the whitelist cannot be registered.
  */
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import {
   assertAllowAll,
@@ -526,13 +528,23 @@ describe('IPC registration security', () => {
 
     // The trusted sender is accepted (the handler itself may fail because
     // no workspace is open, but it must not be rejected as untrusted).
+    const trustedRendererUrl = pathToFileURL(
+      path.resolve(
+        __dirname,
+        '../../apps/desktop/src/main/renderer/main_window/index.html',
+      ),
+    ).href;
     let rejection: unknown = null;
     try {
-      await handler?.({ senderFrame: { url: 'file:///index.html' } });
+      await handler?.({ senderFrame: { url: trustedRendererUrl } });
     } catch (error) {
       rejection = error;
     }
     expect(String(rejection)).not.toMatch(/untrusted sender/i);
+
+    await expect(
+      handler?.({ senderFrame: { url: 'file:///C:/evil/index.html' } }),
+    ).rejects.toThrow(/untrusted sender/i);
 
     vi.doUnmock('electron');
     vi.resetModules();

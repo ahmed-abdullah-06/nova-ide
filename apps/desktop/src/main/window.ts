@@ -1,6 +1,7 @@
 import { app, BrowserWindow } from 'electron';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   IpcPushChannels,
   type WindowStateSnapshot,
@@ -25,15 +26,25 @@ export interface MainWindowOptions {
   onNativeClose: (window: BrowserWindow) => void;
 }
 
-function getAllowedNavigationPrefixes(): string[] {
+function getAllowedNavigationUrl(): string {
   if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
-    return [MAIN_WINDOW_VITE_DEV_SERVER_URL];
+    return MAIN_WINDOW_VITE_DEV_SERVER_URL;
   }
-  return ['file://'];
+  return pathToFileURL(
+    path.join(__dirname, '../renderer/main_window/index.html'),
+  ).href;
 }
 
 function isAllowedNavigationUrl(url: string): boolean {
-  return getAllowedNavigationPrefixes().some((prefix) => url.startsWith(prefix));
+  let expected: URL;
+  let actual: URL;
+  try {
+    expected = new URL(getAllowedNavigationUrl());
+    actual = new URL(url);
+  } catch {
+    return false;
+  }
+  return actual.origin === expected.origin && actual.pathname === expected.pathname;
 }
 
 /**

@@ -1,17 +1,29 @@
 import type { IpcMainInvokeEvent } from 'electron';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 /**
  * Base URL the renderer is served from.
  * - Development: the Vite dev server (http://localhost:<port>)
- * - Production: the packaged index.html (file://)
+ * - Production: the packaged index.html (file://.../main_window/index.html)
  *
  * `MAIN_WINDOW_VITE_DEV_SERVER_URL` is injected by the Forge Vite plugin.
  */
-function getAllowedRendererUrlPrefix(): string {
+function getAllowedRendererUrl(): string | null {
   if (typeof MAIN_WINDOW_VITE_DEV_SERVER_URL === 'string') {
     return MAIN_WINDOW_VITE_DEV_SERVER_URL;
   }
-  return 'file://';
+  return null;
+}
+
+function getPackagedRendererUrl(): string {
+  return pathToFileURL(
+    path.join(__dirname, '../renderer/main_window/index.html'),
+  ).href;
+}
+
+function sameOriginAndPath(expected: URL, actual: URL): boolean {
+  return actual.origin === expected.origin && actual.pathname === expected.pathname;
 }
 
 /**
@@ -35,5 +47,21 @@ export function isTrustedOrigin(url: string | undefined): boolean {
   if (!url) {
     return false;
   }
-  return url.startsWith(getAllowedRendererUrlPrefix());
+  let actual: URL;
+  try {
+    actual = new URL(url);
+  } catch {
+    return false;
+  }
+
+  const devUrl = getAllowedRendererUrl();
+  if (devUrl !== null) {
+    try {
+      return sameOriginAndPath(new URL(devUrl), actual);
+    } catch {
+      return false;
+    }
+  }
+
+  return sameOriginAndPath(new URL(getPackagedRendererUrl()), actual);
 }
