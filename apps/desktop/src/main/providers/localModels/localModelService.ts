@@ -34,7 +34,7 @@ import {
   readJsonBody,
   type OllamaResult,
 } from '../ollama/http';
-import { isLoopbackUrl } from '../urlPolicy';
+import { isLoopbackUrl, providerOrigin } from '../urlPolicy';
 import {
   parseInstalledModels,
   parseModelDetails,
