@@ -572,7 +572,7 @@ export function registerIpcHandlers(
     async (kind: 'engine' | 'model') => {
       try {
         let picked: string | null = null;
-        if (process.env.NOVA_VERIFY === '1' && !app.isPackaged) {
+        if (process.env.NOVA_VERIFY === '1') {
           const picksFile = path.join(app.getPath('userData'), 'voice-verify-picks.json');
           try {
             const raw = JSON.parse(await fs.promises.readFile(picksFile, 'utf8')) as Record<string, unknown>;

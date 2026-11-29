@@ -120,7 +120,7 @@ function sanitizeStoredVoiceSettings(input: unknown): StoredVoiceSettings {
   );
   const legacy = hasLegacyPaths(source);
   const engineArgs =
-    process.env.NOVA_VERIFY === '1' && !app.isPackaged
+    process.env.NOVA_VERIFY === '1'
       ? boundedArgs(source.engineArgs, DEFAULT_ENGINE_ARGS)
       : [...DEFAULT_ENGINE_ARGS];
   return {
