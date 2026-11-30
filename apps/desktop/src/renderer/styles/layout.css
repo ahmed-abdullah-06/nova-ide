@@ -51,12 +51,14 @@
   width: 28px;
   flex: none;
   color: var(--accent);
+  -webkit-app-region: drag;
 }
 
 .title-bar__brand img {
   display: block;
   width: 18px;
   height: 18px;
+  pointer-events: none;
   user-select: none;
 }
 
@@ -112,6 +114,7 @@
 
 .title-bar__spacer {
   flex: 1;
+  -webkit-app-region: drag;
 }
 
 .title-bar__actions {
@@ -120,6 +123,7 @@
   gap: 2px;
   flex: none;
   padding-right: var(--space-2);
+  -webkit-app-region: no-drag;
 }
 
 .title-bar button,
