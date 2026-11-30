@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useRef,
   useState,
   type CSSProperties,
   type ReactNode,
@@ -71,6 +72,7 @@ function Workspace(): ReactNode {
     startLine: number;
     endLine: number;
   } | null>(null);
+  const shellRef = useRef<HTMLDivElement>(null);
   const { openFile } = useFileOpener();
   const hasWorkspace = workspaceState.workspace !== null;
   useExternalFileChanges();
@@ -98,14 +100,21 @@ function Workspace(): ReactNode {
   // The task runner offers the scripts of the workspace package.json.
   const tasks = useTasks(hasWorkspace);
 
-  // Monaco must be re-measured whenever a panel is shown, hidden, resized,
-  // or the window itself changes size. Panels stay mounted (CSS-only hiding).
+  // Monaco must be re-measured when panels change and whenever the workbench
+  // itself changes size, including native window maximize/restore.
   useEffect(() => {
     requestEditorLayout();
-    const handleResize = (): void => requestEditorLayout();
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
   }, [ui.layoutSignal]);
+
+  useEffect(() => {
+    const shell = shellRef.current;
+    if (shell === null) {
+      return;
+    }
+    const observer = new ResizeObserver(() => requestEditorLayout());
+    observer.observe(shell);
+    return () => observer.disconnect();
+  }, []);
 
   // The workspace can be changed outside the renderer (another window, or
   // the main process), so the renderer re-reads it when it gains focus.
@@ -159,7 +168,7 @@ function Workspace(): ReactNode {
   } as CSSProperties;
 
   return (
-    <div className={shellClass} style={shellStyle}>
+    <div ref={shellRef} className={shellClass} style={shellStyle}>
       <TitleBar
         sections={commands.sections}
         chordHint={commands.chordHint}
@@ -181,6 +190,9 @@ function Workspace(): ReactNode {
         }
         onToggleBottomPanel={() =>
           commands.executeFromMenu(COMMAND_IDS.toggleTerminal)
+        }
+        onToggleMaximize={() =>
+          commands.executeFromMenu(COMMAND_IDS.toggleMaximize)
         }
       />
       <ActivityBar

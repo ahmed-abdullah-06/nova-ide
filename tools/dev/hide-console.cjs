@@ -44,6 +44,22 @@ function guard(args, index, name) {
       ? { ...current }
       : {};
 
+  const childEnv =
+    options.env !== null &&
+    typeof options.env === 'object' &&
+    !Array.isArray(options.env)
+      ? options.env
+      : process.env;
+  const nodeOptions =
+    typeof childEnv.NODE_OPTIONS === 'string' ? childEnv.NODE_OPTIONS : '';
+  const guardOption = `--require="${__filename.replace(/\\/g, '/')}"`;
+  if (!nodeOptions.includes(guardOption)) {
+    options.env = {
+      ...childEnv,
+      NODE_OPTIONS: [nodeOptions, guardOption].filter(Boolean).join(' '),
+    };
+  }
+
   // A direct executable needs no command shell. Shell strings (the form used
   // by `exec`) keep their shell because parsing them here would change the
   // command's meaning.

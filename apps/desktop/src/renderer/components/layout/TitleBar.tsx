@@ -6,7 +6,7 @@
  * the layout/panel controls. `titleBarOverlay` draws the Windows window
  * buttons on the far right; `title-bar__actions` reserves space for them.
  */
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, type MouseEvent, type ReactNode } from 'react';
 import a6Mark from '../../../../icons/a6-32.png';
 import { COMMAND_IDS } from '../../commands/catalog';
 import type { MenuSection } from '../../commands/menuModel';
@@ -30,6 +30,7 @@ export interface TitleBarProps {
   onToggleAiPanel: () => void;
   onToggleSidebar: () => void;
   onToggleBottomPanel: () => void;
+  onToggleMaximize: () => void;
 }
 
 const DEFAULT_OVERLAY_WIDTH = 138;
@@ -70,6 +71,7 @@ export function TitleBar({
   onToggleAiPanel,
   onToggleSidebar,
   onToggleBottomPanel,
+  onToggleMaximize,
 }: TitleBarProps): ReactNode {
   useEffect(() => {
     const apply = (): void => {
@@ -95,8 +97,18 @@ export function TitleBar({
     };
   }, []);
 
+  const handleDoubleClick = (event: MouseEvent<HTMLElement>): void => {
+    if (
+      event.target instanceof Element &&
+      event.target.closest('button, .menu-bar')
+    ) {
+      return;
+    }
+    onToggleMaximize();
+  };
+
   return (
-    <header className="title-bar">
+    <header className="title-bar" onDoubleClick={handleDoubleClick}>
       <span className="title-bar__brand" aria-hidden="true">
         <img src={a6Mark} alt="" width={18} height={18} draggable={false} />
       </span>
