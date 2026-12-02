@@ -767,7 +767,11 @@ function startApp(profileDir, devtoolsPort) {
       '--autoplay-policy=no-user-gesture-required',
       profileArgument,
     ],
-    { stdio: 'inherit', windowsHide: true },
+    {
+      stdio: 'inherit',
+      windowsHide: true,
+      env: { ...process.env, NOVA_VERIFY: '1' },
+    },
   );
 }
 
