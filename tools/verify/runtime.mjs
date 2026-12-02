@@ -775,6 +775,59 @@ function startApp(profileDir, devtoolsPort) {
   );
 }
 
+/**
+ * Seeds the mock voice engine before the application starts.
+ *
+ * The voice store reads its file once, on the first access. A seed written
+ * after the window is open can therefore be invisible to the already
+ * loaded settings. The fixed engine arguments are main-owned test data;
+ * the renderer still cannot set them.
+ *
+ * @param {string} profileDir The isolated profile of this run.
+ */
+function seedVoiceVerification(profileDir) {
+  const model = path.join(profileDir, 'voice-mock-model.bin');
+  writeFileSync(model, 'not a real speech model\n', 'utf8');
+  const engine = path.join(
+    process.env.SystemRoot || 'C:\\Windows',
+    'System32',
+    'cmd.exe',
+  );
+  // In NOVA_VERIFY mode the main process reads picker selections from this file.
+  writeFileSync(
+    path.join(profileDir, 'voice-verify-picks.json'),
+    JSON.stringify({ engine, model }, null, 2),
+    'utf8',
+  );
+  // Seed safe fixed args for the mock engine; the renderer cannot set args.
+  writeFileSync(
+    path.join(profileDir, 'voice-settings.json'),
+    JSON.stringify(
+      {
+        version: 2,
+        settings: {
+          // Still off here: the checks below verify the honest default before
+          // the picker grants the mock engine and the user turns it on.
+          enabled: false,
+          engine: 'none',
+          voice: '',
+          rate: 1,
+          pushToTalkKey: 'F8',
+          engineGrant: null,
+          modelGrant: null,
+          engineArgs: ['/c', 'echo NOVA_VERIFY_TRANSCRIPT'],
+          maxRecordingSeconds: 5,
+          readCodeBlocks: false,
+          needsRepick: false,
+        },
+      },
+      null,
+      2,
+    ),
+    'utf8',
+  );
+}
+
 /** Runs the verification. */
 async function main() {
   const fixture = createFixture();
@@ -783,6 +836,7 @@ async function main() {
   // The application runs with an isolated profile: a test run must never
   // touch the settings, the keys or the conversations of the user.
   const profile = createIsolatedProfile();
+  seedVoiceVerification(profile.dir);
 
   // The mock of the local service starts BEFORE the application, and its
   // address is written into the isolated profile. The application
@@ -3173,46 +3227,8 @@ async function main() {
     );
     check('the status bar clears local-only mode', statusLocalOff === true);
 
-    // The mock is an executable on the disk: the command interpreter with
-    // an echo argument. The model is an inert file in the isolated profile.
-    const mockModel = path.join(profile.dir, 'voice-mock-model.bin');
-    writeFileSync(mockModel, 'not a real speech model\n', 'utf8');
-    const mockEngine = path.join(
-      process.env.SystemRoot || 'C:\\Windows',
-      'System32',
-      'cmd.exe',
-    );
-    // In NOVA_VERIFY mode the main process reads picker selections from this file.
-    writeFileSync(
-      path.join(profile.dir, 'voice-verify-picks.json'),
-      JSON.stringify({ engine: mockEngine, model: mockModel }, null, 2),
-      'utf8',
-    );
-    // Seed safe fixed args for the mock engine; renderer cannot set args.
-    writeFileSync(
-      path.join(profile.dir, 'voice-settings.json'),
-      JSON.stringify(
-        {
-          version: 2,
-          settings: {
-            enabled: true,
-            engine: 'local',
-            voice: '',
-            rate: 1,
-            pushToTalkKey: 'F8',
-            engineGrant: null,
-            modelGrant: null,
-            engineArgs: ['/c', 'echo NOVA_VERIFY_TRANSCRIPT'],
-            maxRecordingSeconds: 5,
-            readCodeBlocks: false,
-            needsRepick: false,
-          },
-        },
-        null,
-        2,
-      ),
-      'utf8',
-    );
+    // The mock engine and model were seeded before the application started;
+    // the picker hook now grants them through the main process.
     const engineConfigured = await session.evaluate(
       `(async () => {
         const enginePick = await window.nova.voice.pickFile('engine');
@@ -3227,7 +3243,7 @@ async function main() {
         return enginePick.ok === true && enginePick.value?.label === 'cmd.exe' &&
           modelPick.ok === true && modelPick.value?.label === 'voice-mock-model.bin' &&
           saved.enabled === true && saved.engine === 'local' &&
-          saved.engineGrant?.id && saved.modelGrant?.id;
+          Boolean(saved.engineGrant?.id && saved.modelGrant?.id);
       })()`,
     );
     check(
