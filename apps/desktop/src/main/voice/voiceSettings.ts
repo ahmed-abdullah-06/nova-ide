@@ -85,9 +85,13 @@ const DEFAULT_ENGINE_ARGS = ['-m', '{model}', '-f', '-', '-nt'] as const;
 function hasLegacyPaths(source: Record<string, unknown>): boolean {
   return (
     (typeof source.enginePath === 'string' && source.enginePath.length > 0) ||
-    (typeof source.modelPath === 'string' && source.modelPath.length > 0) ||
-    Array.isArray(source.engineArgs)
+    (typeof source.modelPath === 'string' && source.modelPath.length > 0)
   );
+}
+
+/** Legacy renderer input: paths or arguments. */
+function hasLegacyInput(source: Record<string, unknown>): boolean {
+  return hasLegacyPaths(source) || Array.isArray(source.engineArgs);
 }
 
 function isBoundedRawString(value: unknown, limit: number): value is string {
@@ -148,6 +152,16 @@ function sanitizeStoredVoiceSettings(input: unknown): StoredVoiceSettings {
   };
 }
 
+/** The file wraps the settings in a `settings` object. */
+function storedSettingsFromFile(input: unknown): StoredVoiceSettings {
+  if (typeof input !== 'object' || input === null) {
+    return sanitizeStoredVoiceSettings(input);
+  }
+  return sanitizeStoredVoiceSettings(
+    (input as Record<string, unknown>).settings,
+  );
+}
+
 function toPublicSettings(stored: StoredVoiceSettings): VoiceSettings {
   return {
     enabled: stored.enabled,
@@ -188,7 +202,7 @@ export function sanitizeVoiceSettings(input: unknown): VoiceSettings {
     MAX_PUSH_TO_TALK_CHARS,
     defaults.pushToTalkKey,
   );
-  const legacy = hasLegacyPaths(source);
+  const legacy = hasLegacyInput(source);
   return {
     enabled: source.enabled === true,
     engine,
@@ -250,7 +264,7 @@ export class VoiceSettingsStore {
     const recovered = await readJsonWithBackup(
       this.filePath,
       'settings',
-      sanitizeStoredVoiceSettings,
+      storedSettingsFromFile,
       sanitizeStoredVoiceSettings(defaultVoiceSettings()),
       'voice settings',
     );
@@ -314,7 +328,10 @@ export class VoiceSettingsStore {
           : defaults.pushToTalkKey,
       engineGrant,
       modelGrant,
-      engineArgs: [...DEFAULT_ENGINE_ARGS],
+      // The args template belongs to the main process, not to the renderer:
+      // saving settings must not discard a template that a trusted path
+      // established (for example the verification engine).
+      engineArgs: [...current.engineArgs],
       maxRecordingSeconds: Math.round(
         boundedNumber(
           source.maxRecordingSeconds,
@@ -325,7 +342,7 @@ export class VoiceSettingsStore {
       ),
       readCodeBlocks: source.readCodeBlocks === true,
       needsRepick:
-        hasLegacyPaths(source) ||
+        hasLegacyInput(source) ||
         source.needsRepick === true ||
         (current.needsRepick && (engineGrant === null || modelGrant === null)),
     };

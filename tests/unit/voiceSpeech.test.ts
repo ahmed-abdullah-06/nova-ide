@@ -23,7 +23,10 @@ import {
   cleanTranscript,
 } from '../../apps/desktop/src/main/voice/transcript';
 import { encodeWav, WAV_HEADER_BYTES } from '../../apps/desktop/src/main/voice/wav';
-import { sanitizeVoiceSettings } from '../../apps/desktop/src/main/voice/voiceSettings';
+import {
+  defaultEngineArgs,
+  sanitizeVoiceSettings,
+} from '../../apps/desktop/src/main/voice/voiceSettings';
 import { VoiceService } from '../../apps/desktop/src/main/voice/voiceService';
 import type { VoiceSettingsStore } from '../../apps/desktop/src/main/voice/voiceSettings';
 import { insertTranscript } from '../../apps/desktop/src/renderer/features/voice/composer';
@@ -222,6 +225,7 @@ describe('the voice service', () => {
   ): { service: VoiceService; engine: typeof engine } {
     const stored = {
       ...settings,
+      engineArgs: [...defaultEngineArgs()],
       engineGrant: settings.engineGrant
         ? { ...settings.engineGrant, path: enginePath }
         : null,
