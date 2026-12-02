@@ -271,10 +271,8 @@ export class OllamaProvider implements AIProvider {
         type: 'error',
         error: {
           code: 'network',
-          message:
-            error instanceof Error
-              ? `The connection to Ollama failed: ${error.message}`
-              : 'The connection to Ollama failed.',
+          // The message of the runtime can contain a local path.
+          message: 'The connection to Ollama failed.',
         },
       };
       return;
@@ -345,7 +343,7 @@ export class OllamaProvider implements AIProvider {
         ok: false,
         error: {
           code: 'model-not-found',
-          message: result.detail || 'The model was not found.',
+          message: 'The model is not installed. Pull it first.',
         },
       };
     }
@@ -386,7 +384,9 @@ function parseChatChunk(line: string): ParsedChunk {
           code: chunk.error.includes('not found')
             ? 'model-not-found'
             : 'unknown',
-          message: chunk.error,
+          message: chunk.error.includes('not found')
+            ? 'The model is not installed. Pull it first.'
+            : 'Ollama reported an error.',
         },
       },
     };

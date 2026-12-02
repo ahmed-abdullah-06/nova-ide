@@ -21,9 +21,6 @@ import {
 } from '../../shared/voice-types';
 import { cleanTranscript } from './transcript';
 
-/** The maximum number of bytes of the error output that is kept. */
-const MAX_ERROR_BYTES = 8 * 1024;
-
 /** The reason why the engine failed. */
 export type EngineFailure = 'busy' | 'timeout' | 'cancelled' | 'failed';
 
@@ -101,14 +98,12 @@ export class LocalSpeechEngine {
           windowsHide: true,
           shell: false,
         });
-      } catch (error) {
+      } catch {
+        // The message of the operating system can contain the full path of
+        // the executable. It stays in the main process; the renderer only
+        // receives a fixed message.
         reject(
-          new EngineError(
-            error instanceof Error
-              ? error.message
-              : 'The speech engine could not be started.',
-            'failed',
-          ),
+          new EngineError('The speech engine could not be started.', 'failed'),
         );
         return;
       }
@@ -116,8 +111,6 @@ export class LocalSpeechEngine {
 
       const output: Buffer[] = [];
       let outputBytes = 0;
-      const errors: Buffer[] = [];
-      let errorBytes = 0;
       let settled = false;
       let timedOut = false;
 
@@ -152,19 +145,12 @@ export class LocalSpeechEngine {
         output.push(chunk);
       });
 
-      child.stderr?.on('data', (chunk: Buffer) => {
-        if (errorBytes >= MAX_ERROR_BYTES) {
-          return;
-        }
-        errorBytes += chunk.length;
-        errors.push(chunk);
-      });
+      // The error output is drained so the child cannot block on a full
+      // pipe, but it is never forwarded to the renderer.
+      child.stderr?.on('data', () => undefined);
 
-      child.on('error', (error) => {
-        fail(
-          `The speech engine could not be started: ${error.message}`,
-          'failed',
-        );
+      child.on('error', () => {
+        fail('The speech engine could not be started.', 'failed');
       });
 
       child.on('close', (code) => {
@@ -178,14 +164,10 @@ export class LocalSpeechEngine {
         }
         const text = cleanTranscript(Buffer.concat(output).toString('utf8'));
         if (code !== 0 && text.length === 0) {
-          const detail = Buffer.concat(errors)
-            .toString('utf8')
-            .trim()
-            .slice(0, 500);
+          // The error output of an engine often contains an absolute path
+          // (`C:\...`); it must not reach the renderer.
           fail(
-            detail.length > 0
-              ? `The speech engine failed: ${detail}`
-              : `The speech engine stopped with code ${code ?? 'unknown'}.`,
+            `The speech engine stopped with code ${code ?? 'unknown'}.`,
             'failed',
           );
           return;

@@ -29,7 +29,6 @@ import type {
   AIProvider,
   ProviderChatRequest,
 } from '../interfaces/provider';
-import { redact } from '../redact';
 import { isLoopbackUrl, normalizeBaseUrl, providerOrigin, validateProviderUrl } from '../urlPolicy';
 
 /** The default timeout of a cloud request (milliseconds). */
@@ -311,10 +310,8 @@ export class OpenAiCompatibleProvider implements AIProvider {
         type: 'error',
         error: {
           code: 'network',
-          message:
-            error instanceof Error
-              ? `The connection to the provider failed: ${error.message}`
-              : 'The connection to the provider failed.',
+          // The message of the runtime can contain a local path.
+          message: 'The connection to the provider failed.',
         },
       };
       return;
@@ -491,11 +488,11 @@ export class OpenAiCompatibleProvider implements AIProvider {
 /**
  * Describes a failed answer of the service.
  *
- * The detail of the service is shortened and never contains a key.
+ * The detail of the service is never forwarded: it may contain a local path
+ * or other content of the machine. The status is enough to explain the
+ * failure to the user.
  */
 async function describeFailure(response: Response): Promise<ProviderErrorInfo> {
-  const detail = await readDetail(response);
-
   if (response.status === 401 || response.status === 403) {
     return {
       code: 'unauthorized',
@@ -521,45 +518,19 @@ async function describeFailure(response: Response): Promise<ProviderErrorInfo> {
   if (response.status === 404) {
     return {
       code: 'model-not-found',
-      message: detail || 'The provider does not know this model.',
+      message: 'The provider does not know this model.',
     };
   }
   if (response.status === 400) {
     return {
       code: 'model-not-found',
-      message: detail || 'The provider rejected the request.',
+      message: 'The provider rejected the request.',
     };
   }
   return {
     code: 'unknown',
-    message: detail || `The provider answered with the status ${response.status}.`,
+    message: `The provider answered with the status ${response.status}.`,
   };
-}
-
-/** Reads the (short) detail of a failed answer. */
-async function readDetail(response: Response): Promise<string> {
-  try {
-    const text = await response.text();
-    if (text.length === 0) {
-      return '';
-    }
-    try {
-      const parsed: unknown = JSON.parse(text);
-      const error = (parsed as { error?: unknown }).error;
-      if (typeof error === 'string') {
-        return redact(error.slice(0, 200));
-      }
-      const message = (parsed as { message?: unknown }).message;
-      if (typeof message === 'string') {
-        return redact(message.slice(0, 200));
-      }
-    } catch {
-      // Not JSON.
-    }
-    return redact(text.slice(0, 200));
-  } catch {
-    return '';
-  }
 }
 
 /** One fragment of a streamed tool call (spec §11.4). */
@@ -816,12 +787,13 @@ export function parseStreamChunk(line: string): ParsedChunk {
 /** Reads the error of a stream (a string or an `{ message }` object). */
 function readStreamError(error: unknown): ProviderErrorInfo | null {
   if (typeof error === 'string' && error.length > 0) {
-    return { code: 'unknown', message: redact(error.slice(0, 200)) };
+    // The text comes from the service and may contain a local path.
+    return { code: 'unknown', message: 'The provider reported an error.' };
   }
   if (typeof error === 'object' && error !== null) {
     const message = (error as { message?: unknown }).message;
     if (typeof message === 'string' && message.length > 0) {
-      return { code: 'unknown', message: redact(message.slice(0, 200)) };
+      return { code: 'unknown', message: 'The provider reported an error.' };
     }
   }
   return null;

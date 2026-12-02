@@ -213,7 +213,17 @@ export class VoiceService {
               : error.code === 'cancelled'
                 ? 'cancelled'
                 : 'failed';
-        return { ok: false, code, message: error.message };
+        // Renderer-facing text is fixed; the engine message may contain a
+        // path or the error output of the child process.
+        const message =
+          code === 'busy'
+            ? 'A speech recognition is still running.'
+            : code === 'timeout'
+              ? 'The speech engine took too long.'
+              : code === 'cancelled'
+                ? 'The speech recognition was cancelled.'
+                : 'The speech recognition failed.';
+        return { ok: false, code, message };
       }
       return {
         ok: false,

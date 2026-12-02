@@ -377,14 +377,22 @@ describe('the voice service', () => {
     expect(wav.subarray(0, 4).toString('ascii')).toBe('RIFF');
   });
 
-  it('maps the failures of the engine to honest codes', async () => {
+  it('maps the failures of the engine to honest, path-free messages', async () => {
     const failing = (code: 'timeout' | 'cancelled' | 'failed') => ({
       running: false,
       transcribe: vi.fn(async () => {
-        throw new EngineError('boom', code);
+        throw new EngineError(
+          'cannot run C:\\Users\\someone\\engine.exe for the model',
+          code,
+        );
       }),
       cancel: vi.fn(),
     });
+    const messages = {
+      timeout: 'The speech engine took too long.',
+      cancelled: 'The speech recognition was cancelled.',
+      failed: 'The speech recognition failed.',
+    };
     for (const code of ['timeout', 'cancelled', 'failed'] as const) {
       const outcome = await service(baseSettings(), failing(code)).service.transcribe(
         new Int16Array(16000),
@@ -392,6 +400,8 @@ describe('the voice service', () => {
       expect(outcome.ok).toBe(false);
       if (!outcome.ok) {
         expect(outcome.code).toBe(code);
+        expect(outcome.message).toBe(messages[code]);
+        expect(outcome.message).not.toContain('C:\\Users');
       }
     }
   });
@@ -417,18 +427,34 @@ describe('the local engine process', () => {
     expect(engine.running).toBe(false);
   });
 
-  it('fails on a non-zero code with the error output', async () => {
+  it('does not forward the error output of a failed engine', async () => {
     const child = new FakeChild();
     const { engine } = engineWith(child);
     const pending = engine.transcribe(Buffer.alloc(2), {
       executable: 'engine',
       args: [],
     });
-    child.stderr.emit('data', Buffer.from('model not found'));
+    child.stderr.emit(
+      'data',
+      Buffer.from('cannot open C:\\Users\\someone\\models\\ggml.bin'),
+    );
     child.emit('close', 2);
     await expect(pending).rejects.toMatchObject({
       code: 'failed',
-      message: expect.stringContaining('model not found'),
+      message: 'The speech engine stopped with code 2.',
+    });
+  });
+
+  it('does not forward the path of an engine that cannot start', async () => {
+    const spawn = vi.fn(() => {
+      throw new Error('spawn C:\\Users\\someone\\engine.exe ENOENT');
+    }) as unknown as EngineSpawn;
+    const engine = new LocalSpeechEngine(spawn);
+    await expect(
+      engine.transcribe(Buffer.alloc(2), { executable: 'engine', args: [] }),
+    ).rejects.toMatchObject({
+      code: 'failed',
+      message: 'The speech engine could not be started.',
     });
   });
 

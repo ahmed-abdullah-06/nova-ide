@@ -10,6 +10,7 @@ import { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { OllamaProvider } from '../../apps/desktop/src/main/providers/ollama/ollamaProvider';
 import type { ProviderChatRequest } from '../../apps/desktop/src/main/providers/interfaces/provider';
+import type { AIStreamEvent } from '../../apps/desktop/src/shared/ai-types';
 
 /** What the mock server answers. */
 interface MockBehaviour {
@@ -287,6 +288,57 @@ describe('ollama provider', () => {
       events.push(event.type);
     }
     expect(events).toEqual(['error']);
+  });
+
+  it('does not forward a local path from a failed answer', async () => {
+    mock.respondWith({
+      status: 500,
+      body: JSON.stringify({
+        error: 'cannot open C:\\Users\\someone\\models\\ggml.bin',
+      }),
+    });
+    const provider = new OllamaProvider({ baseUrl });
+    const events: AIStreamEvent[] = [];
+    for await (const event of provider.chat({
+      requestId: 'r1',
+      messages: [{ role: 'user', content: 'Hello' }],
+      options: { model: 'llama3' },
+      signal: new AbortController().signal,
+    })) {
+      events.push(event);
+    }
+    const error = events.find((event) => event.type === 'error');
+    expect(error?.type === 'error' ? error.error.message : '').toBe(
+      'Ollama answered with the status 500.',
+    );
+  });
+
+  it('does not forward a local path from a streamed error', async () => {
+    mock.respondWith({
+      contentType: 'application/x-ndjson',
+      chunks: [
+        JSON.stringify({
+          error: 'cannot open C:\\Users\\someone\\models\\ggml.bin',
+        }) + '\n',
+      ],
+    });
+    const provider = new OllamaProvider({ baseUrl });
+    const events: AIStreamEvent[] = [];
+    for await (const event of provider.chat({
+      requestId: 'r1',
+      messages: [{ role: 'user', content: 'Hello' }],
+      options: { model: 'llama3' },
+      signal: new AbortController().signal,
+    })) {
+      events.push(event);
+    }
+    const error = events.find((event) => event.type === 'error');
+    expect(error?.type === 'error' ? error.error.message : '').toBe(
+      'Ollama reported an error.',
+    );
+    expect(error?.type === 'error' ? error.error.message : '').not.toContain(
+      'C:\\Users',
+    );
   });
 
   it('refuses an address outside the machine without a confirmation', async () => {

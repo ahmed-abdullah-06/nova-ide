@@ -354,6 +354,45 @@ describe('openai compatible provider', () => {
     expect(status.message ?? '').not.toContain('sk-super-secret-key');
   });
 
+  it('does not forward a local path from a failed answer', async () => {
+    mock.respondWith({
+      status: 500,
+      body: JSON.stringify({
+        error: 'cannot open C:\\Users\\someone\\models\\model.gguf',
+      }),
+    });
+    const provider = new OpenAiCompatibleProvider({
+      baseUrl,
+      apiKey: 'sk-test',
+    });
+    const status = await provider.checkConnection();
+    expect(status.available).toBe(false);
+    expect(status.message).toBe('The provider answered with the status 500.');
+    expect(status.message).not.toContain('C:\\Users');
+  });
+
+  it.each([
+    ['a string', sse({ error: 'cannot open C:\\Users\\someone\\model.gguf' })],
+    [
+      'an object',
+      sse({ error: { message: 'cannot open C:\\Users\\someone\\model.gguf' } }),
+    ],
+  ])('does not forward a local path from a streamed error (%s)', async (_, chunk) => {
+    mock.respondWith({
+      headers: { 'content-type': 'text/event-stream' },
+      chunks: [chunk],
+    });
+    const provider = new OpenAiCompatibleProvider({
+      baseUrl,
+      apiKey: 'sk-test',
+    });
+    const events = await collectEvents(provider);
+    const error = events.find((event) => event.type === 'error');
+    expect(error?.type === 'error' ? error.error.message : '').toBe(
+      'The provider reported an error.',
+    );
+  });
+
   it('blocks cross-origin redirects and does not forward the API key', async () => {
     mock.respondWith({
       status: 302,

@@ -132,10 +132,10 @@ export async function ollamaRequest(
         detail: detail.length > 0 ? detail : undefined,
         error: {
           code: 'unknown',
-          message:
-            detail.length > 0
-              ? detail
-              : `Ollama answered with the status ${response.status}.`,
+          // The detail is kept for the classification of the failure in the
+          // main process. It may contain a path from the service, so the
+          // renderer only receives the fixed message.
+          message: `Ollama answered with the status ${response.status}.`,
         },
       };
     }
