@@ -20,7 +20,9 @@ import {
   mediaErrorCode,
 } from '../../apps/desktop/src/renderer/features/voice/audio';
 
-const ORIGIN = 'file:///app/index.html';
+const ORIGIN = 'http://localhost:5173/';
+const originalDevUrl = (globalThis as { MAIN_WINDOW_VITE_DEV_SERVER_URL?: string })
+  .MAIN_WINDOW_VITE_DEV_SERVER_URL;
 
 describe('the recording sessions', () => {
   let sessions: RecordingSessions;
@@ -28,11 +30,22 @@ describe('the recording sessions', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    // The microphone is granted only to the exact renderer URL; tests use
+    // the development URL rather than a hard-coded packaged path.
+    (globalThis as { MAIN_WINDOW_VITE_DEV_SERVER_URL?: string }).MAIN_WINDOW_VITE_DEV_SERVER_URL =
+      ORIGIN;
     sessions = new RecordingSessions();
   });
 
   afterEach(() => {
     vi.useRealTimers();
+    if (originalDevUrl === undefined) {
+      delete (globalThis as { MAIN_WINDOW_VITE_DEV_SERVER_URL?: string })
+        .MAIN_WINDOW_VITE_DEV_SERVER_URL;
+    } else {
+      (globalThis as { MAIN_WINDOW_VITE_DEV_SERVER_URL?: string }).MAIN_WINDOW_VITE_DEV_SERVER_URL =
+        originalDevUrl;
+    }
   });
 
   it('grants the microphone only while a session is open', () => {
