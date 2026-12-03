@@ -26,7 +26,7 @@
  * is gone.
  */
 import { randomUUID } from 'node:crypto';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -106,6 +106,48 @@ const POSIX_SCRIPT = [
   '',
 ].join('\n');
 
+/** The command and options that start the watchdog helper. */
+export interface WatchdogSpawnSpec {
+  command: string;
+  args: string[];
+  options: SpawnOptions;
+}
+
+/**
+ * Builds the helper command for a platform.
+ *
+ * The Windows helper must not be detached: a detached process has no
+ * console, so the `ping` sleep step would allocate a new console that
+ * Windows 11 hands to Windows Terminal (an extra, visible terminal
+ * window). A non-detached helper inherits the hidden console instead.
+ * It still survives the death of the application, because Windows does
+ * not terminate child processes together with their parent. POSIX keeps
+ * the detached helper so it survives the process group.
+ */
+export function watchdogSpawnSpec(
+  platform: NodeJS.Platform,
+  scriptPath: string,
+  heartbeatFile: string,
+  pidFile: string,
+): WatchdogSpawnSpec {
+  if (platform === 'win32') {
+    return {
+      command: 'cmd.exe',
+      args: ['/d', '/s', '/c', scriptPath, heartbeatFile, pidFile],
+      options: {
+        windowsHide: true,
+        stdio: 'ignore',
+        detached: false,
+      },
+    };
+  }
+  return {
+    command: '/bin/sh',
+    args: [scriptPath, heartbeatFile, pidFile],
+    options: { stdio: 'ignore', detached: true },
+  };
+}
+
 export class ChildWatchdog {
   /** The helper process (null while it is not running). */
   private helper: ChildProcess | null = null;
@@ -140,23 +182,13 @@ export class ChildWatchdog {
         'utf8',
       );
 
-      const helper = isWindows
-        ? spawn(
-            'cmd.exe',
-            ['/d', '/s', '/c', scriptPath, HEARTBEAT_FILE, PID_FILE],
-            {
-              windowsHide: true,
-              stdio: 'ignore',
-              // The helper has to survive the death of the application —
-              // that is the whole point of the watchdog.
-              detached: true,
-            },
-          )
-        : spawn(
-            '/bin/sh',
-            [scriptPath, HEARTBEAT_FILE, PID_FILE],
-            { stdio: 'ignore', detached: true },
-          );
+      const spec = watchdogSpawnSpec(
+        process.platform,
+        scriptPath,
+        HEARTBEAT_FILE,
+        PID_FILE,
+      );
+      const helper = spawn(spec.command, spec.args, spec.options);
       helper.unref();
       helper.on('error', (error) => {
         console.error('[watchdog] the helper could not be started:', error);
