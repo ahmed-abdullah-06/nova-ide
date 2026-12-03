@@ -4,6 +4,7 @@
  * Everything runs against throwaway directories under the OS temp folder —
  * no test ever touches a real user directory (spec §24).
  */
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -19,6 +20,29 @@ let root = '';
 let outside = '';
 /** Set when the platform refuses to create symlinks (no privilege). */
 let canLink = true;
+
+/**
+ * Returns the 8.3 short name of `target` on Windows, or null when the volume
+ * does not generate short names. The caller skips instead of failing.
+ */
+function shortNameOf(target: string): string | null {
+  try {
+    const parent = path.dirname(target);
+    const base = path.basename(target);
+    const listing = execFileSync('cmd.exe', ['/d', '/c', 'dir', '/x', '/ad', parent], {
+      encoding: 'utf8',
+      windowsHide: true,
+    });
+    const line = listing
+      .split(/\r?\n/)
+      .find((entry) => entry.trimEnd().endsWith(base));
+    const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = line?.match(new RegExp(`([^\\s]+)\\s+${escaped}\\s*$`));
+    return match?.[1] ? path.join(parent, match[1]) : null;
+  } catch {
+    return null;
+  }
+}
 
 beforeAll(async () => {
   root = await mkdtemp(path.join(tmpdir(), 'nova-sec-root-'));
@@ -257,6 +281,129 @@ describe('resolveInWorkspace', () => {
     });
     expect(result.ok).toBe(true);
     await rm(link, { force: true });
+  });
+});
+
+/**
+ * Windows path spellings that reach the same or a different file: extended
+ * length (`\\?\`), device (`\\.\`), UNC, 8.3 short names and NTFS alternate
+ * data streams. None may become a containment escape.
+ */
+describe('Windows path spellings', () => {
+  const win32 = process.platform === 'win32' ? it : it.skip;
+
+  win32('keeps device-namespace paths inside the workspace', async () => {
+    const canonicalRoot = await realpath(root);
+    const escape = path.join(canonicalRoot, '..', path.basename(outside), 'secret.txt');
+    for (const prefix of ['\\\\?\\', '\\\\.\\']) {
+      const inside = await resolveInWorkspace(root, `${prefix}${path.join(canonicalRoot, 'readme.md')}`, {
+        mustExist: true,
+      });
+      expect(inside.ok).toBe(true);
+      if (inside.ok) {
+        expect(inside.value).toBe(path.join(canonicalRoot, 'readme.md'));
+      }
+
+      const denied = await resolveInWorkspace(root, `${prefix}${escape}`, {
+        mustExist: true,
+      });
+      expect(denied.ok).toBe(false);
+      if (!denied.ok) expect(denied.code).toBe('OUTSIDE_WORKSPACE');
+    }
+
+    const globalRoot = await resolveInWorkspace(
+      root,
+      '\\\\?\\GLOBALROOT\\Device\\C:\\Windows\\win.ini',
+      { mustExist: true },
+    );
+    expect(globalRoot.ok).toBe(false);
+  });
+
+  win32('rejects a UNC spelling of the same workspace as outside', async () => {
+    // The canonical workspace root is a drive path. A UNC spelling cannot be
+    // proven equal to it, so it is refused rather than trusted.
+    const canonicalRoot = await realpath(root);
+    const result = await resolveInWorkspace(
+      root,
+      `\\\\localhost\\${canonicalRoot.replace(':', '$')}\\readme.md`,
+      { mustExist: true },
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe('OUTSIDE_WORKSPACE');
+  });
+
+  win32('does not let an alternate data stream escape the workspace', async () => {
+    const canonicalRoot = await realpath(root);
+    const file = path.join(canonicalRoot, 'readme.md');
+    await writeFile(`${file}:secret`, 'hidden\n');
+
+    const stream = await resolveInWorkspace(root, `${file}:secret`, {
+      mustExist: true,
+    });
+    expect(stream.ok).toBe(true);
+    if (stream.ok) {
+      // The stream belongs to the workspace file; it is not another location.
+      expect(relateToRoot(canonicalRoot, stream.value)).toBe('inside');
+    }
+
+    const defaultStream = await resolveInWorkspace(root, `${file}::$DATA`, {
+      mustExist: true,
+    });
+    expect(defaultStream.ok).toBe(true);
+    if (defaultStream.ok) expect(defaultStream.value).toBe(file);
+
+    const denied = await resolveInWorkspace(
+      root,
+      `${file}:..\\..\\${path.basename(outside)}\\secret.txt`,
+      { mustExist: true },
+    );
+    expect(denied.ok).toBe(false);
+    if (!denied.ok) {
+      // Windows either resolves the stream name to a missing file or the
+      // canonicalizer exposes the escape; both deny the path.
+      expect(['NOT_FOUND', 'OUTSIDE_WORKSPACE']).toContain(denied.code);
+    }
+  });
+
+  win32('does not follow an 8.3 short name out of the workspace', async () => {
+    const canonicalRoot = await realpath(root);
+    const shortRoot = shortNameOf(canonicalRoot);
+    if (shortRoot === null) {
+      console.log('SKIP  8.3 short names are not available on this volume');
+      return;
+    }
+
+    const inside = await resolveInWorkspace(root, path.join(shortRoot, 'readme.md'), {
+      mustExist: true,
+    });
+    expect(inside.ok).toBe(true);
+    if (inside.ok) {
+      expect(inside.value).toBe(path.join(canonicalRoot, 'readme.md'));
+    }
+
+    const denied = await resolveInWorkspace(
+      root,
+      path.join(shortRoot, '..', path.basename(outside), 'secret.txt'),
+      { mustExist: true },
+    );
+    expect(denied.ok).toBe(false);
+    if (!denied.ok) expect(denied.code).toBe('OUTSIDE_WORKSPACE');
+  });
+
+  win32('treats trailing dot and space names as missing or inside', async () => {
+    const canonicalRoot = await realpath(root);
+    for (const suffix of ['.', ' ']) {
+      const result = await resolveInWorkspace(
+        root,
+        `${path.join(canonicalRoot, 'readme.md')}${suffix}`,
+        { mustExist: true },
+      );
+      if (result.ok) {
+        expect(relateToRoot(canonicalRoot, result.value)).not.toBe('outside');
+      } else {
+        expect(['NOT_FOUND', 'INVALID_PATH']).toContain(result.code);
+      }
+    }
   });
 });
 
