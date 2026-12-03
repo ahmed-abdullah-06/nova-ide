@@ -330,7 +330,8 @@ describe('the download of a local model', () => {
     expect(finished).toBe(true);
     const last = events[events.length - 1];
     expect(last?.state).toBe('error');
-    expect(last?.message).toContain('server exploded');
+    expect(last?.message).toBe('Ollama answered with the status 500.');
+    expect(last?.message).not.toContain('server exploded');
   });
 
   it('reports a connection that fails in the middle', async () => {

@@ -157,7 +157,7 @@ describe('the safety of the model management', () => {
     }
   });
 
-  it('keeps a secret out of the message of the user interface', async () => {
+  it('keeps a secret and the service detail out of the user interface', async () => {
     mock.status = 500;
     mock.tags = JSON.stringify({
       error: 'api_key=sk-abcdefgh12345678 is not valid',
@@ -166,7 +166,7 @@ describe('the safety of the model management', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.error.message).not.toContain('sk-abcdefgh12345678');
-      expect(result.error.message).toContain('[redacted]');
+      expect(result.error.message).toBe('Ollama answered with the status 500.');
     }
   });
 
