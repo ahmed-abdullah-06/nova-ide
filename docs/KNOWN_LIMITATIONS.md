@@ -16,6 +16,11 @@ record for the release; see also the spec-vs-V1 conflict table in
 - **No computer-control agent (Milestone 9).** M9 is deferred by owner
   decision; no computer-control capability is claimed.
 - **No multi-agent support.** A single bounded agent runs at a time.
+- **No automatic model routing (V2).** The V1 router only runs the request the
+  user starts, on the provider and model the user selected. It does not choose
+  local versus cloud by task or complexity, and it does not fall back to
+  another provider. Task-based routing and configurable fallbacks from spec
+  §10.3 and §14.3 are recorded as a V2 item.
 - **No V2 features.** Advanced workflows beyond the V1 definition of done are
   not present.
 
