@@ -23,8 +23,9 @@ Modular pnpm monorepo:
 ```text
 a6/
 ├── apps/desktop/     Electron app: secure main process, preload bridge, React renderer
-├── packages/         Shared packages (created gradually as milestones require them)
-└── tests/            Unit / integration / e2e tests
+├── docs/             User, architecture, privacy and release documentation
+├── tests/            Unit / integration / e2e tests
+└── tools/            Development, verification and release scripts
 ```
 
 ## Prerequisites

@@ -1,7 +1,6 @@
 # pnpm workspace configuration (pnpm 11+ canonical settings location)
 packages:
   - "apps/*"
-  - "packages/*"
 
 # Keep dependency resolution predictable (spec §3.6, §26.4)
 strictPeerDependencies: false

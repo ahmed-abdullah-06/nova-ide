@@ -5,9 +5,9 @@
  * picker is Electron's native dialog, always invoked from the main process.
  *
  * Persistence: recent entries (paths only — never file contents or
- * credentials) are stored as JSON in the Electron userData directory. The
- * SQLite/Prisma layer of spec §18 arrives with a later milestone; this
- * module keeps the same shape so migration is a storage swap.
+ * credentials) are stored in a bounded JSON file in the Electron userData
+ * directory. The SQLite/Prisma layer named in spec §18 is not part of V1;
+ * see docs/KNOWN_LIMITATIONS.md.
  */
 import { BrowserWindow, app, dialog } from 'electron';
 import { createHash } from 'node:crypto';

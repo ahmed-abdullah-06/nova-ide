@@ -83,3 +83,9 @@ done and the owner's decisions exclude these; they are recorded as **planned**,
 and the automated release checklist explicitly reports them as out of scope.
 This document and [RELEASE_CHECKLIST.md](./RELEASE_CHECKLIST.md) are the
 authoritative record of that decision.
+
+The spec also names **SQLite + Prisma** for local persistence (spec §18). V1
+does not use either: every store writes bounded plain JSON files under the
+Electron `userData` directory, as listed in [PRIVACY.md](./PRIVACY.md). The
+workspace globs and the README tree match the repository that actually ships
+(`apps/`, `docs/`, `tests/`, `tools/`); there is no `packages/` workspace.
