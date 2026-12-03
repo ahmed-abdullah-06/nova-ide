@@ -118,6 +118,8 @@ export class OllamaProvider implements AIProvider {
           message: 'Ollama returned an answer that could not be read.',
         },
       };
+    } finally {
+      response.dispose();
     }
     const tags = (payload as { models?: unknown }).models;
     if (!Array.isArray(tags)) {
@@ -162,6 +164,7 @@ export class OllamaProvider implements AIProvider {
     const response = await this.request('GET', '/api/tags');
     const latencyMs = Date.now() - started;
     if (response.ok) {
+      response.dispose();
       return { available: true, latencyMs };
     }
     return {
@@ -211,91 +214,95 @@ export class OllamaProvider implements AIProvider {
       return;
     }
 
-    yield { type: 'start', model: request.options.model };
-
-    const reader = response.value.body?.getReader();
-    if (reader === undefined) {
-      yield {
-        type: 'error',
-        error: {
-          code: 'invalid-response',
-          message: 'Ollama returned an answer without a body.',
-        },
-      };
-      return;
-    }
-
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let promptTokens: number | undefined;
-    let completionTokens: number | undefined;
-
     try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) {
-          break;
-        }
-        buffer += decoder.decode(value, { stream: true });
+      yield { type: 'start', model: request.options.model };
 
-        let newline = buffer.indexOf('\n');
-        while (newline >= 0) {
-          const line = buffer.slice(0, newline).trim();
-          buffer = buffer.slice(newline + 1);
-          if (line.length > 0) {
-            const event = parseChatChunk(line);
-            if (event.error !== undefined) {
-              yield event.error;
-              return;
-            }
-            if (event.usage !== undefined) {
-              promptTokens = event.usage.promptTokens;
-              completionTokens = event.usage.completionTokens;
-            }
-            if (event.toolCall !== undefined) {
-              yield { type: 'toolCall', toolCall: event.toolCall };
-            }
-            if (event.text !== undefined && event.text.length > 0) {
-              yield { type: 'text', delta: event.text };
-            }
-          }
-          newline = buffer.indexOf('\n');
-        }
+      const reader = response.value.body?.getReader();
+      if (reader === undefined) {
+        yield {
+          type: 'error',
+          error: {
+            code: 'invalid-response',
+            message: 'Ollama returned an answer without a body.',
+          },
+        };
+        return;
       }
-    } catch (error) {
+
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let promptTokens: number | undefined;
+      let completionTokens: number | undefined;
+
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) {
+            break;
+          }
+          buffer += decoder.decode(value, { stream: true });
+
+          let newline = buffer.indexOf('\n');
+          while (newline >= 0) {
+            const line = buffer.slice(0, newline).trim();
+            buffer = buffer.slice(newline + 1);
+            if (line.length > 0) {
+              const event = parseChatChunk(line);
+              if (event.error !== undefined) {
+                yield event.error;
+                return;
+              }
+              if (event.usage !== undefined) {
+                promptTokens = event.usage.promptTokens;
+                completionTokens = event.usage.completionTokens;
+              }
+              if (event.toolCall !== undefined) {
+                yield { type: 'toolCall', toolCall: event.toolCall };
+              }
+              if (event.text !== undefined && event.text.length > 0) {
+                yield { type: 'text', delta: event.text };
+              }
+            }
+            newline = buffer.indexOf('\n');
+          }
+        }
+      } catch (error) {
+        if (request.signal.aborted) {
+          yield { type: 'finish', reason: 'cancelled' };
+          return;
+        }
+        yield {
+          type: 'error',
+          error: {
+            code: 'network',
+            // The message of the runtime can contain a local path.
+            message: 'The connection to Ollama failed.',
+          },
+        };
+        return;
+      }
+
       if (request.signal.aborted) {
         yield { type: 'finish', reason: 'cancelled' };
         return;
       }
-      yield {
-        type: 'error',
-        error: {
-          code: 'network',
-          // The message of the runtime can contain a local path.
-          message: 'The connection to Ollama failed.',
-        },
-      };
-      return;
+      if (promptTokens !== undefined || completionTokens !== undefined) {
+        yield {
+          type: 'usage',
+          usage: {
+            promptTokens,
+            completionTokens,
+            totalTokens:
+              promptTokens !== undefined && completionTokens !== undefined
+                ? promptTokens + completionTokens
+                : undefined,
+          },
+        };
+      }
+      yield { type: 'finish', reason: 'stop' };
+    } finally {
+      response.dispose();
     }
-
-    if (request.signal.aborted) {
-      yield { type: 'finish', reason: 'cancelled' };
-      return;
-    }
-    if (promptTokens !== undefined || completionTokens !== undefined) {
-      yield {
-        type: 'usage',
-        usage: {
-          promptTokens,
-          completionTokens,
-          totalTokens:
-            promptTokens !== undefined && completionTokens !== undefined
-              ? promptTokens + completionTokens
-              : undefined,
-        },
-      };
-    }
-    yield { type: 'finish', reason: 'stop' };
   }
 
   /**
@@ -310,7 +317,7 @@ export class OllamaProvider implements AIProvider {
     endpoint: string,
     options: { body?: string; request?: ProviderChatRequest } = {},
   ): Promise<
-    | { ok: true; value: Response }
+    | { ok: true; value: Response; dispose: () => void }
     | { ok: false; error: ProviderErrorInfo }
   > {
     const result: OllamaResult = await ollamaRequest({
@@ -325,7 +332,7 @@ export class OllamaProvider implements AIProvider {
       fetchImpl: this.fetchImpl,
     });
     if (result.ok) {
-      return { ok: true, value: result.value };
+      return result;
     }
     if (result.status === 404) {
       return {

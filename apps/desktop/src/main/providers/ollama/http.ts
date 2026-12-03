@@ -51,7 +51,12 @@ export interface OllamaFailure {
 
 /** The answer of a request. */
 export type OllamaResult =
-  | { ok: true; value: Response }
+  | {
+      ok: true;
+      value: Response;
+      /** Releases the listeners that combine the request signals. */
+      dispose: () => void;
+    }
   | ({ ok: false } & OllamaFailure);
 
 /**
@@ -100,13 +105,14 @@ export async function ollamaRequest(
   // body of a streamed response. The timeout only bounds the wait for the
   // headers: it is cleared as soon as the answer arrives.
   const combined = combineSignals(controller.signal, signal);
+  let handedOff = false;
 
   try {
     const response = await fetchImpl(`${baseUrl}${endpoint}`, {
       method,
       headers: body === undefined ? undefined : { 'content-type': 'application/json' },
       body,
-      signal: combined,
+      signal: combined.signal,
       redirect: 'manual',
     });
     if (response.status >= 300 && response.status < 400) {
@@ -139,7 +145,9 @@ export async function ollamaRequest(
         },
       };
     }
-    return { ok: true, value: response };
+    // The caller owns the listener cleanup while it reads the body.
+    handedOff = true;
+    return { ok: true, value: response, dispose: combined.dispose };
   } catch (error) {
     if (signal?.aborted === true) {
       return {
@@ -168,40 +176,62 @@ export async function ollamaRequest(
     };
   } finally {
     clearTimeout(timeout);
+    if (!handedOff) {
+      combined.dispose();
+    }
   }
 }
 
 /**
  * Combines the signal of the timeout with the signal of the caller.
  *
- * The result aborts when either of them fires.
+ * The result aborts when either of them fires. The caller must call
+ * `dispose` after the response body is done, so a fallback listener on a
+ * long-lived request signal cannot stay behind.
  *
  * @param timeout The signal of the timeout.
  * @param external The signal of the caller (undefined when there is none).
- * @returns The combined signal.
+ * @returns The combined signal and the cleanup for its listeners.
  */
-function combineSignals(
+export function combineSignals(
   timeout: AbortSignal,
   external: AbortSignal | undefined,
-): AbortSignal {
+): { signal: AbortSignal; dispose: () => void } {
   if (external === undefined) {
-    return timeout;
+    return { signal: timeout, dispose: () => undefined };
   }
+  const caller = external;
   if (typeof AbortSignal.any === 'function') {
-    return AbortSignal.any([timeout, external]);
+    return {
+      signal: AbortSignal.any([timeout, caller]),
+      dispose: () => undefined,
+    };
   }
-  // A runtime without AbortSignal.any: the listeners stay attached, so
-  // the signal of the caller keeps aborting the answer.
+
+  // A runtime without AbortSignal.any: listen to both signals and remove
+  // the listeners when the answer ends or one of the signals aborts.
   const controller = new AbortController();
-  const abort = (): void => {
-    controller.abort();
-  };
-  if (timeout.aborted || external.aborted) {
+  let disposed = false;
+  function dispose(): void {
+    if (disposed) {
+      return;
+    }
+    disposed = true;
+    timeout.removeEventListener('abort', abort);
+    caller.removeEventListener('abort', abort);
+  }
+  function abort(): void {
+    dispose();
     controller.abort();
   }
-  timeout.addEventListener('abort', abort);
-  external.addEventListener('abort', abort);
-  return controller.signal;
+  if (timeout.aborted || caller.aborted) {
+    dispose();
+    controller.abort();
+  } else {
+    timeout.addEventListener('abort', abort, { once: true });
+    caller.addEventListener('abort', abort, { once: true });
+  }
+  return { signal: controller.signal, dispose };
 }
 
 /**

@@ -178,7 +178,12 @@ export class LocalModelService {
     if (!response.ok) {
       return { ok: false, error: this.mapError(response, model) };
     }
-    const payload = await readJsonBody(response.value, MAX_RESPONSE_BYTES);
+    let payload: unknown;
+    try {
+      payload = await readJsonBody(response.value, MAX_RESPONSE_BYTES);
+    } finally {
+      response.dispose();
+    }
     if (payload === null) {
       return {
         ok: false,
@@ -379,6 +384,7 @@ export class LocalModelService {
 
     const body = response.value.body;
     if (body === null) {
+      response.dispose();
       finish(
         'error',
         'Ollama returned an answer without a body.',
@@ -460,7 +466,6 @@ export class LocalModelService {
         }
       }
     } catch {
-      signal.removeEventListener('abort', onAbort);
       if (signal.aborted) {
         finish('cancelled', 'The download was cancelled.');
         return;
@@ -471,8 +476,10 @@ export class LocalModelService {
         'network',
       );
       return;
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+      response.dispose();
     }
-    signal.removeEventListener('abort', onAbort);
 
     if (signal.aborted) {
       finish('cancelled', 'The download was cancelled.');
@@ -522,6 +529,7 @@ export class LocalModelService {
     if (!response.ok) {
       return { ok: false, error: this.mapError(response, model) };
     }
+    response.dispose();
     return { ok: true, value: undefined };
   }
 
@@ -614,7 +622,7 @@ export class LocalModelService {
     target: LocalModelTarget,
     model: string,
   ): Promise<void> {
-    await ollamaRequest({
+    const response = await ollamaRequest({
       baseUrl: target.baseUrl,
       remoteConfirmed: target.remoteConfirmed,
       confirmedOrigin: target.confirmedOrigin ?? null,
@@ -624,6 +632,9 @@ export class LocalModelService {
       timeoutMs: 60_000,
       fetchImpl: this.options.fetchImpl,
     });
+    if (response.ok) {
+      response.dispose();
+    }
   }
 
   /** Adds the fit of a model to its entry. */
@@ -681,7 +692,12 @@ export class LocalModelService {
     if (!response.ok) {
       return { ok: false, error: response.error };
     }
-    const payload = await readJsonBody(response.value, MAX_RESPONSE_BYTES);
+    let payload: unknown;
+    try {
+      payload = await readJsonBody(response.value, MAX_RESPONSE_BYTES);
+    } finally {
+      response.dispose();
+    }
     if (payload === null) {
       return {
         ok: false,
@@ -710,7 +726,12 @@ export class LocalModelService {
     if (!response.ok) {
       return { ok: false, error: response.error };
     }
-    const payload = await readJsonBody(response.value, MAX_RESPONSE_BYTES);
+    let payload: unknown;
+    try {
+      payload = await readJsonBody(response.value, MAX_RESPONSE_BYTES);
+    } finally {
+      response.dispose();
+    }
     if (payload === null) {
       return {
         ok: false,
