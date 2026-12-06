@@ -33,6 +33,18 @@ const root = mkdtempSync(path.join(tmpdir(), 'nova-quit-'));
 /** The file the task writes its process id into. */
 const pidFile = path.join(root, 'pid.txt');
 
+async function rmWithRetry(target) {
+  for (let i = 0; i < 10; i += 1) {
+    try {
+      rmSync(target, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (i === 9) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+}
+
 writeFileSync(
   path.join(root, 'package.json'),
   JSON.stringify({
@@ -91,7 +103,7 @@ const ready = await waitForDevTools();
 if (!ready) {
   console.error('FAIL the application did not start');
   app.kill();
-  rmSync(root, { recursive: true, force: true });
+  await rmWithRetry(root);
   process.exit(1);
 }
 
@@ -100,7 +112,7 @@ const page = targets.find((target) => target.type === 'page');
 if (page === undefined) {
   console.error('FAIL the renderer window is missing');
   app.kill();
-  rmSync(root, { recursive: true, force: true });
+  await rmWithRetry(root);
   process.exit(1);
 }
 
@@ -144,10 +156,44 @@ function evaluate(expression) {
   });
 }
 
-await evaluate(
-  `window.nova.workspace.open(${JSON.stringify(root)}).then((r) => r.ok)`,
+const openResult = await evaluate(
+  `window.nova.workspace.open(${JSON.stringify(root)}).then((r) => r)`,
 );
-await new Promise((resolve) => setTimeout(resolve, 2000));
+console.log('workspace.open result:', JSON.stringify(openResult?.result?.value ?? openResult));
+const openValue = openResult?.result?.value;
+if (!openValue || openValue.ok !== true || !openValue.value?.rootPath) {
+  console.error('FAIL workspace did not open');
+  console.error('workspace.open detail:', JSON.stringify(openResult?.result?.value ?? openResult));
+  socket.close();
+  app.kill();
+  await rmWithRetry(root);
+  profile.cleanup();
+  process.exit(1);
+}
+
+// Confirm the main process sees the active workspace before starting a task.
+// This avoids a race where the renderer call has not been observed by the
+// task service yet.
+let activeRoot = null;
+for (let attempt = 0; attempt < 40 && activeRoot === null; attempt += 1) {
+  const active = await evaluate(`window.nova.workspace.active().then((r) => r)`);
+  const value = active?.result?.value;
+  if (value?.ok && value.value?.rootPath) {
+    activeRoot = value.value.rootPath;
+    break;
+  }
+  await new Promise((resolve) => setTimeout(resolve, 250));
+}
+if (activeRoot === null) {
+  console.error('FAIL workspace never became active');
+  socket.close();
+  app.kill();
+  await rmWithRetry(root);
+  profile.cleanup();
+  process.exit(1);
+}
+console.log('workspace.active root:', activeRoot);
+await new Promise((resolve) => setTimeout(resolve, 500));
 
 // Start the long running task and capture the full result, so a start
 // failure is reported with its actual reason instead of "never started".
@@ -199,7 +245,7 @@ if (pid === null || Number.isNaN(pid)) {
   }
   socket.close();
   app.kill();
-  rmSync(root, { recursive: true, force: true });
+  await rmWithRetry(root);
   profile.cleanup();
   process.exit(1);
 }
@@ -224,7 +270,7 @@ console.log(
     `the wrapper is alive: ${isAlive(wrapperPid)}`,
 );
 
-rmSync(root, { recursive: true, force: true });
+await rmWithRetry(root);
 
 // The profile of the user must not have changed.
 const fingerprintAfter = profileFingerprint(userProfile);
