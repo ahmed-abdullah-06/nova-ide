@@ -89,7 +89,9 @@ export class WorkspaceService {
 
     this.active = workspace;
     await this.recordRecent(workspace);
-    return fsOk(workspace);
+    // A close (or a newer open) may have changed the active workspace while
+    // the recent list was written; report the state the caller can rely on.
+    return fsOk(this.active);
   }
 
   /** Closes the active workspace (state only — editor state is renderer's). */
