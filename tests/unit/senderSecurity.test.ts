@@ -54,4 +54,29 @@ describe('isTrustedOrigin', () => {
     expect(isTrustedOrigin('http://localhost:5173/?x=1')).toBe(false);
     expect(isTrustedOrigin('http://localhost:5173/#hash')).toBe(false);
   });
+
+  it('rejects lookalike origins and paths (no prefix match)', () => {
+    (globalThis as { MAIN_WINDOW_VITE_DEV_SERVER_URL?: string }).MAIN_WINDOW_VITE_DEV_SERVER_URL =
+      'http://localhost:5173/';
+    expect(isTrustedOrigin('http://localhost:5173.evil.example/')).toBe(false);
+    expect(isTrustedOrigin('http://localhost:5174/')).toBe(false);
+    expect(isTrustedOrigin('https://localhost:5173/')).toBe(false);
+    expect(isTrustedOrigin('http://127.0.0.1:5173/')).toBe(false);
+    expect(isTrustedOrigin('http://localhost:5173/@evil')).toBe(false);
+
+    const packaged =
+      'file:///C:/Users/Dell/AppData/Local/A6/resources/app.asar/.vite/renderer/main_window/index.html';
+    (globalThis as { MAIN_WINDOW_VITE_DEV_SERVER_URL?: string }).MAIN_WINDOW_VITE_DEV_SERVER_URL =
+      packaged;
+    expect(
+      isTrustedOrigin(
+        'file:///C:/Users/Dell/AppData/Local/A6/resources/app.asar/.vite/renderer/main_window/index.html.evil',
+      ),
+    ).toBe(false);
+    expect(
+      isTrustedOrigin(
+        'file:///C:/Users/Dell/AppData/Local/A6/resources/app.asar/.vite/renderer/main_window/index.html/../evil.html',
+      ),
+    ).toBe(false);
+  });
 });

@@ -40,7 +40,7 @@ function normalizeFilePathname(url: URL): string {
   return url.pathname.replace(/^\/([a-zA-Z]):\//, (_, drive: string) => `/${drive.toUpperCase()}:/`);
 }
 
-function isAllowedNavigationUrl(url: string): boolean {
+export function isAllowedNavigationUrl(url: string): boolean {
   let expected: URL;
   let actual: URL;
   try {
