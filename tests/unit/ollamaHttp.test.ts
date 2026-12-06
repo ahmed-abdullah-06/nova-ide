@@ -29,12 +29,36 @@ describe('combine signals', () => {
     vi.stubGlobal('AbortSignal', {});
     const timeout = new AbortController();
     const external = new AbortController();
+    const addTimeout = vi.spyOn(timeout.signal, 'addEventListener');
+    const removeTimeout = vi.spyOn(timeout.signal, 'removeEventListener');
+    const addExternal = vi.spyOn(external.signal, 'addEventListener');
+    const removeExternal = vi.spyOn(external.signal, 'removeEventListener');
     const combined = combineSignals(timeout.signal, external.signal);
+
+    expect(addTimeout).toHaveBeenCalledTimes(1);
+    expect(addExternal).toHaveBeenCalledTimes(1);
 
     combined.dispose();
     external.abort();
     timeout.abort();
 
     expect(combined.signal.aborted).toBe(false);
+    expect(removeTimeout).toHaveBeenCalledTimes(1);
+    expect(removeExternal).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes the other fallback listener when one signal aborts', () => {
+    vi.stubGlobal('AbortSignal', {});
+    const timeout = new AbortController();
+    const external = new AbortController();
+    const removeTimeout = vi.spyOn(timeout.signal, 'removeEventListener');
+    const removeExternal = vi.spyOn(external.signal, 'removeEventListener');
+    const combined = combineSignals(timeout.signal, external.signal);
+
+    external.abort();
+
+    expect(combined.signal.aborted).toBe(true);
+    expect(removeTimeout).toHaveBeenCalledTimes(1);
+    expect(removeExternal).toHaveBeenCalledTimes(1);
   });
 });
