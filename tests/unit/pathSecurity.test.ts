@@ -282,6 +282,27 @@ describe('resolveInWorkspace', () => {
     expect(result.ok).toBe(true);
     await rm(link, { force: true });
   });
+
+  it('rejects a link -> link -> missing chain outside the workspace', async () => {
+    const missing = path.join(outside, 'link-link-missing.txt');
+    const second = path.join(root, 'link-link-second');
+    const first = path.join(root, 'link-link-first');
+    try {
+      await symlink(missing, second, 'junction');
+      await symlink(second, first, 'junction');
+    } catch {
+      console.log('SKIP  link -> link -> missing chain not creatable without privilege');
+      canLink = false;
+      await rm(first, { force: true });
+      await rm(second, { force: true });
+      return;
+    }
+    const result = await resolveInWorkspace(root, first);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe('OUTSIDE_WORKSPACE');
+    await rm(first, { force: true });
+    await rm(second, { force: true });
+  });
 });
 
 /**
