@@ -105,6 +105,7 @@ export class ChatService {
       approveCloudContext,
       attachments.length > 0,
       this.options.isLocalOnly?.() === true,
+      settings.baseUrl,
     );
     if (gate !== null) {
       return { ok: false, error: gate };

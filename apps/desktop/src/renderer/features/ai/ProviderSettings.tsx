@@ -220,7 +220,9 @@ export function ProviderSettings({
               >
                 {provider.kind === 'local' ? 'LOCAL' : 'CLOUD'}
               </span>
-              {provider.enabled ? null : (
+              {provider.blockedByLocalOnly ? (
+                <span className="ai-settings__off">blocked by Local-only</span>
+              ) : provider.enabled ? null : (
                 <span className="ai-settings__off">off</span>
               )}
             </button>
@@ -280,6 +282,14 @@ export function ProviderSettings({
             Confirm remote origin
           </Button>
         </div>
+      ) : null}
+
+      {selected?.blockedByLocalOnly === true ? (
+        <p className="ai-settings__off">
+          Local-only is on: this address is not on this machine. Turn
+          Local-only off in Settings &gt; Privacy to use an address that is
+          not on this machine.
+        </p>
       ) : null}
 
       <div className="ai-settings__row">

@@ -8,7 +8,12 @@ import {
 } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isLoopbackUrl, providerOrigin } from '../providers/urlPolicy';
+import {
+  LOCAL_ONLY_EGRESS_MESSAGE,
+  isLoopbackEgressTarget,
+  isLoopbackUrl,
+  providerOrigin,
+} from '../providers/urlPolicy';
 import {
   IpcChannels,
   IpcPushChannels,
@@ -327,8 +332,10 @@ export function registerIpcHandlers(
   // once.
   const providerSettings = new ProviderSettingsStore();
   const credentialStore = new CredentialStore(providerSettings);
-  const providerService = new ProviderService(providerSettings, (providerId) =>
-    credentialStore.getKey(providerId),
+  const providerService = new ProviderService(
+    providerSettings,
+    (providerId) => credentialStore.getKey(providerId),
+    () => appSettings.localOnly,
   );
 
   // The global settings of the application (Milestone 8): the
@@ -362,6 +369,7 @@ export function registerIpcHandlers(
       };
     },
     getActiveModels: () => activeModels(),
+    isLocalOnly: () => appSettings.localOnly,
     onProgress: (progress) => {
       for (const window of BrowserWindow.getAllWindows()) {
         window.webContents.send(IpcPushChannels.aiLocalModelProgress, progress);
@@ -954,6 +962,12 @@ export function registerIpcHandlers(
     assertProviderId,
     async (event, providerId) => {
       const settings = await providerService.settingsOf(providerId);
+      if (appSettings.localOnly && !isLoopbackEgressTarget(settings.baseUrl)) {
+        return {
+          ok: false,
+          error: { code: 'disabled', message: LOCAL_ONLY_EGRESS_MESSAGE },
+        };
+      }
       const origin = providerOrigin(settings.baseUrl);
       if (origin === null || isLoopbackUrl(settings.baseUrl)) {
         return providerService.confirmRemote(providerId);

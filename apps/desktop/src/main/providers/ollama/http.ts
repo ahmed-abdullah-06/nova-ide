@@ -10,7 +10,12 @@
  */
 import type { ProviderErrorInfo } from '../../../shared/ai-types';
 import { redact } from '../redact';
-import { isLoopbackUrl, providerOrigin } from '../urlPolicy';
+import {
+  LOCAL_ONLY_EGRESS_MESSAGE,
+  isLoopbackEgressTarget,
+  isLoopbackUrl,
+  providerOrigin,
+} from '../urlPolicy';
 
 /** The default timeout of a request to the local model (milliseconds). */
 export const DEFAULT_OLLAMA_TIMEOUT_MS = 300_000;
@@ -35,6 +40,11 @@ export interface OllamaRequestOptions {
   signal?: AbortSignal;
   /** The timeout of the request. */
   timeoutMs?: number;
+  /**
+   * Reads the live Local-only switch. When it is on, only a loopback
+   * target may be contacted.
+   */
+  isLocalOnly?: () => boolean;
   /** Overrides `fetch` (the tests use it to talk to a mock server). */
   fetchImpl?: typeof fetch;
 }
@@ -78,8 +88,18 @@ export async function ollamaRequest(
     body,
     signal,
     timeoutMs = DEFAULT_OLLAMA_TIMEOUT_MS,
+    isLocalOnly,
     fetchImpl = fetch,
   } = options;
+
+  // Local-only is a request-time rule: a saved or confirmed remote address
+  // stops working as soon as the switch is turned on.
+  if (isLocalOnly?.() === true && !isLoopbackEgressTarget(baseUrl)) {
+    return {
+      ok: false,
+      error: { code: 'disabled', message: LOCAL_ONLY_EGRESS_MESSAGE },
+    };
+  }
 
   const origin = providerOrigin(baseUrl);
   if (!isLoopbackUrl(baseUrl)) {

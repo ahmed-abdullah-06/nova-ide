@@ -136,7 +136,7 @@ export function StatusBar({
         role="status"
         title={
           localOnly
-            ? 'Local-only mode is on: cloud providers and cloud voice are blocked by the main process'
+            ? 'Local-only mode is on: no request leaves this machine (loopback only), and cloud providers and cloud voice are blocked by the main process'
             : 'Local-only mode is off: cloud providers may be used'
         }
       >

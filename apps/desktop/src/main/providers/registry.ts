@@ -50,6 +50,7 @@ export class ProviderRegistry {
       remoteConfirmed: boolean;
       remoteConfirmedOrigin: string | null;
       remoteConfirmationRequired: boolean;
+      blockedByLocalOnly: boolean;
     },
   ): ProviderDescriptor[] {
     return this.list().map((provider) => {
@@ -64,6 +65,7 @@ export class ProviderRegistry {
         remoteConfirmed: state.remoteConfirmed,
         remoteConfirmedOrigin: state.remoteConfirmedOrigin,
         remoteConfirmationRequired: state.remoteConfirmationRequired,
+        blockedByLocalOnly: state.blockedByLocalOnly,
       };
     });
   }

@@ -84,6 +84,8 @@ export interface LocalModelServiceOptions {
   getActiveModels?: () => string[];
   /** Called for every progress update of a download. */
   onProgress?: (progress: LocalDownloadProgress) => void;
+  /** Reads the live Local-only switch (loopback-only requests). */
+  isLocalOnly?: () => boolean;
   /** Overrides `fetch` (the tests use it to talk to a mock server). */
   fetchImpl?: typeof fetch;
 }
@@ -169,6 +171,7 @@ export class LocalModelService {
       baseUrl: target.baseUrl,
       remoteConfirmed: target.remoteConfirmed,
       confirmedOrigin: target.confirmedOrigin ?? null,
+      isLocalOnly: this.options.isLocalOnly,
       method: 'POST',
       endpoint: '/api/show',
       body: JSON.stringify({ model }),
@@ -364,6 +367,7 @@ export class LocalModelService {
       baseUrl: target.baseUrl,
       remoteConfirmed: target.remoteConfirmed,
       confirmedOrigin: target.confirmedOrigin ?? null,
+      isLocalOnly: this.options.isLocalOnly,
       method: 'POST',
       endpoint: '/api/pull',
       body: JSON.stringify({ model, stream: true }),
@@ -520,6 +524,7 @@ export class LocalModelService {
       baseUrl: target.baseUrl,
       remoteConfirmed: target.remoteConfirmed,
       confirmedOrigin: target.confirmedOrigin ?? null,
+      isLocalOnly: this.options.isLocalOnly,
       method: 'DELETE',
       endpoint: '/api/delete',
       body: JSON.stringify({ model }),
@@ -626,6 +631,7 @@ export class LocalModelService {
       baseUrl: target.baseUrl,
       remoteConfirmed: target.remoteConfirmed,
       confirmedOrigin: target.confirmedOrigin ?? null,
+      isLocalOnly: this.options.isLocalOnly,
       method: 'POST',
       endpoint: '/api/generate',
       body: JSON.stringify({ model, keep_alive: 0 }),
@@ -684,6 +690,7 @@ export class LocalModelService {
       baseUrl: target.baseUrl,
       remoteConfirmed: target.remoteConfirmed,
       confirmedOrigin: target.confirmedOrigin ?? null,
+      isLocalOnly: this.options.isLocalOnly,
       method: 'GET',
       endpoint: '/api/tags',
       timeoutMs: 30_000,
@@ -718,6 +725,7 @@ export class LocalModelService {
       baseUrl: target.baseUrl,
       remoteConfirmed: target.remoteConfirmed,
       confirmedOrigin: target.confirmedOrigin ?? null,
+      isLocalOnly: this.options.isLocalOnly,
       method: 'GET',
       endpoint: '/api/ps',
       timeoutMs: 15_000,

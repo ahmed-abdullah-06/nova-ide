@@ -322,7 +322,7 @@ export function SettingsView({ theme, onToggleTheme }: SettingsViewProps): React
           <Toggle
             checked={ai.localOnly}
             label="Local-only mode"
-            description="No cloud provider and no cloud voice service may be used. The main process enforces this for every request, including the agent and the microphone."
+            description="Nothing leaves this machine while it is on: even a local provider must use localhost, 127.0.0.1 or ::1, and cloud providers and cloud voice are blocked. The main process enforces this for every request, including the agent and the microphone."
             onChange={(checked) => ai.setLocalOnly(checked)}
           />
           <p className="settings-view__section-note">

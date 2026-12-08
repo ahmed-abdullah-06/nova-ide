@@ -24,6 +24,7 @@ import type {
 } from '../../shared/ai-types';
 import { looksBinary } from '../services/fileLimits';
 import { resolveInWorkspace } from '../services/pathSecurity';
+import { LOCAL_ONLY_EGRESS_MESSAGE, isLoopbackEgressTarget } from './urlPolicy';
 
 /** The maximum number of characters of one attached file. */
 export const MAX_ATTACHMENT_CHARS = 40_000;
@@ -240,7 +241,10 @@ export function buildSystemPrompt(): string {
  * @param hasContext True when the request carries workspace content.
  * @param localOnly True when the local-only mode is switched on. Nothing
  *   may leave the machine then — a cloud provider is refused even with
- *   the approval of the user.
+ *   the approval of the user, and a local provider may only reach a
+ *   loopback address.
+ * @param targetBaseUrl The address the request would use. When Local-only
+ *   is on, a non-loopback target is refused for every provider kind.
  * @returns An error when the request must be refused.
  */
 export function checkPrivacyGate(
@@ -250,6 +254,7 @@ export function checkPrivacyGate(
   approved: boolean,
   hasContext: boolean,
   localOnly = false,
+  targetBaseUrl: string | null = null,
 ): ProviderErrorInfo | null {
   if (localOnly && kind === 'cloud') {
     return {
@@ -258,6 +263,13 @@ export function checkPrivacyGate(
         'The local-only mode is switched on: no cloud provider may be ' +
         'used. Switch the mode off in the settings to use it.',
     };
+  }
+  if (
+    localOnly &&
+    targetBaseUrl !== null &&
+    !isLoopbackEgressTarget(targetBaseUrl)
+  ) {
+    return { code: 'disabled', message: LOCAL_ONLY_EGRESS_MESSAGE };
   }
   if (!enabled) {
     return {

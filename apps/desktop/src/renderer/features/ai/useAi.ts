@@ -299,8 +299,11 @@ export function useAi(): AiController {
     }
     void api.setLocalOnly(enabled).then((value) => {
       setLocalOnlyState(value);
+      // Local-only changes whether a provider is blocked, so re-read the
+      // descriptors that the settings panel and the status bar show.
+      refresh();
     });
-  }, []);
+  }, [refresh]);
 
   /**
    * Sends a request.

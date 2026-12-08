@@ -91,17 +91,38 @@ explicit action or approval by you:
 ## 5. What local-only mode blocks
 
 When **Local-only** is on (`app-settings.json` → `localOnly: true`), the main
-process refuses:
+process allows a provider or model request only if the target is on this
+machine. The allowed targets are `localhost`, an address in `127.0.0.0/8`, or
+`::1`. Everything else is refused **at request time**, for every provider kind
+— including a provider that is marked "local", such as Ollama:
 
-- every **cloud AI provider** in chat and in the agent (`checkPrivacyGate`
-  receives the current local-only flag), even if a key and a context approval
-  exist;
-- the **cloud speech engine** in the voice service, even if a per-recording
-  approval exists (defence in depth; the engine is already unavailable).
+- a non-literal hostname is refused without a DNS lookup, so a name cannot be
+  rebound to a non-loopback address between the check and the request;
+- `0.0.0.0`, IPv4-mapped/mixed IPv6 addresses (`::ffff:127.0.0.1`), link-local
+  addresses (`169.254.0.0/16`, `fe80::/10`), LAN and public addresses are
+  refused;
+- WSL2 and Docker virtual-network addresses are just LAN addresses and are
+  refused too: the WSL2 vEthernet host address is usually `172.x.x.x`, and
+  Docker Desktop uses bridges such as `172.17.0.0/16`;
+- a URL that carries userinfo (`http://user:pass@127.0.0.1`) is refused;
+- HTTP redirects are never followed automatically, and a redirect to a
+  non-loopback host is refused.
+
+A saved or confirmed remote address therefore stops working the moment the
+switch is turned on. The safe error says: "Local-only is on: this address is
+not on this machine. Turn Local-only off in Settings > Privacy to use an
+address that is not on this machine."
+
+While the mode is on the main process also refuses every **cloud AI provider**
+in chat and in the agent (`checkPrivacyGate` receives the current flag), even
+if a key and a context approval exist, and the **cloud speech engine** in the
+voice service, even if a per-recording approval exists (defence in depth; the
+engine is already unavailable). Turning the mode off restores the one-time
+main-process confirmation for a remote address.
 
 Local-only mode does **not** and cannot reasonably block: links you choose to
-open in your browser, model downloads performed by your local Ollama service,
-or commands you run yourself in the integrated terminal (including network
+open in your browser, downloads performed by your local Ollama daemon, or
+commands you run yourself in the integrated terminal (including network
 commands). Treat the terminal as you would any shell.
 
 ## 6. Untrusted content

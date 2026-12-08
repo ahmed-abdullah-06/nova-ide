@@ -226,6 +226,12 @@ export interface ProviderDescriptor {
   remoteConfirmedOrigin: string | null;
   /** True when a legacy/changed remote URL needs a one-time main confirmation. */
   remoteConfirmationRequired: boolean;
+  /**
+   * True when Local-only blocks this provider: a cloud provider, or a
+   * local provider whose address is not loopback. Computed in the main
+   * process; the renderer only displays it.
+   */
+  blockedByLocalOnly: boolean;
 }
 
 /** A conversation that is stored on disk. */

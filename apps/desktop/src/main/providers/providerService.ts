@@ -20,6 +20,8 @@ import { OllamaProvider } from './ollama/ollamaProvider';
 import { OpenAiCompatibleProvider } from './openai/openaiCompatibleProvider';
 import { ProviderRegistry } from './registry';
 import {
+  LOCAL_ONLY_EGRESS_MESSAGE,
+  isLoopbackEgressTarget,
   isLoopbackUrl,
   normalizeBaseUrl,
   providerOrigin,
@@ -39,13 +41,17 @@ export class ProviderService {
   private readonly settings: ProviderSettingsStore;
   /** Reads the API key of a provider (the main process only). */
   private readonly getApiKey: (providerId: string) => Promise<string | null>;
+  /** Reads the live Local-only switch (loopback-only requests). */
+  private readonly isLocalOnly: () => boolean;
 
   constructor(
     settings: ProviderSettingsStore,
     getApiKey: (providerId: string) => Promise<string | null> = async () => null,
+    isLocalOnly: () => boolean = () => false,
   ) {
     this.settings = settings;
     this.getApiKey = getApiKey;
+    this.isLocalOnly = isLocalOnly;
   }
 
   /**
@@ -98,6 +104,9 @@ export class ProviderService {
         remoteConfirmationRequired:
           !isLoopbackUrl(settings.baseUrl) &&
           (settings.remoteConfirmationRequired || confirmedOrigin === null),
+        blockedByLocalOnly:
+          this.isLocalOnly() &&
+          (provider.kind === 'cloud' || !isLoopbackEgressTarget(settings.baseUrl)),
       });
     }
     return { ok: true, value: descriptors };
@@ -213,6 +222,12 @@ export class ProviderService {
       };
     }
     const current = await this.settingsOf(providerId);
+    if (this.isLocalOnly() && !isLoopbackEgressTarget(current.baseUrl)) {
+      return {
+        ok: false,
+        error: { code: 'disabled', message: LOCAL_ONLY_EGRESS_MESSAGE },
+      };
+    }
     if (isLoopbackUrl(current.baseUrl)) {
       await this.settings.set({
         ...current,
@@ -300,6 +315,7 @@ export class ProviderService {
           baseUrl: settings.baseUrl,
           remoteConfirmed: confirmedOrigin !== null,
           confirmedOrigin,
+          isLocalOnly: this.isLocalOnly,
         });
       case 'openai-compatible':
         return new OpenAiCompatibleProvider({
@@ -309,6 +325,7 @@ export class ProviderService {
           apiKey: await this.getApiKey(id),
           remoteConfirmed: confirmedOrigin !== null,
           confirmedOrigin,
+          isLocalOnly: this.isLocalOnly,
         });
       default:
         return null;

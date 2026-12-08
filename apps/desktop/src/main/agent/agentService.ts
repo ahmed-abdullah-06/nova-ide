@@ -274,6 +274,7 @@ export class AgentService {
       // workspace.
       true,
       this.options.isLocalOnly?.() === true,
+      settings.baseUrl,
     );
     if (gate !== null) {
       return { ok: false, message: gate.message };

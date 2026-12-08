@@ -3203,6 +3203,26 @@ async function main() {
       String(cloudInLocalOnly).slice(0, 120),
     );
 
+    // Local-only is a request-time rule for every provider kind: the main
+    // process marks a cloud provider as blocked, and only a loopback target
+    // (the mock Ollama service) stays usable. This reads the descriptors, so
+    // it changes no setting.
+    const providerBlocks = await session.evaluate(
+      `window.nova.ai.providers().then((r) =>
+         r.ok
+           ? r.value
+               .map((p) => p.id + '=' + String(p.blockedByLocalOnly))
+               .join(',')
+           : 'ERROR')`,
+    );
+    const providerBlocksText = String(providerBlocks);
+    check(
+      'local-only marks a cloud provider as blocked by the main process',
+      providerBlocksText.includes('openai-compatible=true') &&
+        providerBlocksText.includes('ollama=false'),
+      providerBlocksText.slice(0, 160),
+    );
+
     const localOnlyOff = await session.evaluate(
       `(() => {
         const toggle = document.querySelector('[role="switch"][aria-label="Local-only mode"]');

@@ -114,9 +114,24 @@ describe('the local-only mode blocks the cloud', () => {
     expect(gate).not.toBeNull();
   });
 
-  it('allows a local provider', () => {
-    expect(checkPrivacyGate('local', true, false, false, false, true)).toBeNull();
-    expect(checkPrivacyGate('local', true, false, false, true, true)).toBeNull();
+  it('allows a local provider only on this machine', () => {
+    expect(
+      checkPrivacyGate('local', true, false, false, false, true, 'http://127.0.0.1:11434'),
+    ).toBeNull();
+    expect(
+      checkPrivacyGate('local', true, false, false, true, true, 'http://[::1]:11434'),
+    ).toBeNull();
+    const refused = checkPrivacyGate(
+      'local',
+      true,
+      false,
+      false,
+      false,
+      true,
+      'http://10.0.0.5:11434',
+    );
+    expect(refused).not.toBeNull();
+    expect(refused?.message).toContain('Turn Local-only off in Settings > Privacy');
   });
 
   it('changes nothing when the mode is off', () => {

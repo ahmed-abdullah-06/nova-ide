@@ -29,7 +29,14 @@ import type {
   AIProvider,
   ProviderChatRequest,
 } from '../interfaces/provider';
-import { isLoopbackUrl, normalizeBaseUrl, providerOrigin, validateProviderUrl } from '../urlPolicy';
+import {
+  LOCAL_ONLY_EGRESS_MESSAGE,
+  isLoopbackEgressTarget,
+  isLoopbackUrl,
+  normalizeBaseUrl,
+  providerOrigin,
+  validateProviderUrl,
+} from '../urlPolicy';
 
 /** The default timeout of a cloud request (milliseconds). */
 export const DEFAULT_CLOUD_TIMEOUT_MS = 120_000;
@@ -55,6 +62,8 @@ export interface OpenAiCompatibleProviderOptions {
   timeoutMs?: number;
   /** The maximum number of retries after a rate limit. */
   maxRetries?: number;
+  /** Reads the live Local-only switch (loopback-only requests). */
+  isLocalOnly?: () => boolean;
   /** Overrides `fetch` (the tests use it to talk to a mock server). */
   fetchImpl?: typeof fetch;
 }
@@ -75,6 +84,7 @@ export class OpenAiCompatibleProvider implements AIProvider {
   private readonly confirmedOrigin: string | null;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
+  private readonly isLocalOnly?: () => boolean;
   private readonly fetchImpl: typeof fetch;
 
   constructor(options: OpenAiCompatibleProviderOptions) {
@@ -84,6 +94,7 @@ export class OpenAiCompatibleProvider implements AIProvider {
     this.confirmedOrigin = options.confirmedOrigin ?? null;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_CLOUD_TIMEOUT_MS;
     this.maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
+    this.isLocalOnly = options.isLocalOnly;
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
@@ -349,6 +360,14 @@ export class OpenAiCompatibleProvider implements AIProvider {
     const urlError = validateProviderUrl(this.baseUrl);
     if (urlError !== null) {
       return { ok: false, error: { code: 'unknown', message: urlError } };
+    }
+    // Local-only is a request-time rule: a saved or confirmed remote address
+    // stops working as soon as the switch is turned on.
+    if (this.isLocalOnly?.() === true && !isLoopbackEgressTarget(this.baseUrl)) {
+      return {
+        ok: false,
+        error: { code: 'disabled', message: LOCAL_ONLY_EGRESS_MESSAGE },
+      };
     }
     const origin = providerOrigin(this.baseUrl);
     if (!isLoopbackUrl(this.baseUrl)) {

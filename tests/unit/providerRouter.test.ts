@@ -161,6 +161,7 @@ describe('provider registry', () => {
       remoteConfirmed: false,
       remoteConfirmedOrigin: null,
       remoteConfirmationRequired: false,
+      blockedByLocalOnly: false,
     }));
     expect(descriptors).toEqual([
       {
@@ -173,6 +174,7 @@ describe('provider registry', () => {
         remoteConfirmed: false,
         remoteConfirmedOrigin: null,
         remoteConfirmationRequired: false,
+        blockedByLocalOnly: false,
       },
     ]);
     expect(JSON.stringify(descriptors)).not.toContain('key');

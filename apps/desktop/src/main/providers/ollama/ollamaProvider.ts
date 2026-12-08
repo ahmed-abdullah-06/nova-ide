@@ -42,6 +42,8 @@ export interface OllamaProviderOptions {
   remoteConfirmed?: boolean;
   /** Exact confirmed origin (scheme+host+port), or null. */
   confirmedOrigin?: string | null;
+  /** Reads the live Local-only switch (loopback-only requests). */
+  isLocalOnly?: () => boolean;
   /** Overrides `fetch` (the tests use it to talk to a mock server). */
   fetchImpl?: typeof fetch;
 }
@@ -78,6 +80,7 @@ export class OllamaProvider implements AIProvider {
   private readonly timeoutMs: number;
   private readonly remoteConfirmed: boolean;
   private readonly confirmedOrigin: string | null;
+  private readonly isLocalOnly?: () => boolean;
   private readonly fetchImpl: typeof fetch;
 
   constructor(options: OllamaProviderOptions = {}) {
@@ -85,6 +88,7 @@ export class OllamaProvider implements AIProvider {
     this.timeoutMs = options.timeoutMs ?? DEFAULT_OLLAMA_TIMEOUT_MS;
     this.remoteConfirmed = options.remoteConfirmed ?? false;
     this.confirmedOrigin = options.confirmedOrigin ?? null;
+    this.isLocalOnly = options.isLocalOnly;
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
@@ -329,6 +333,7 @@ export class OllamaProvider implements AIProvider {
       body: options.body,
       signal: options.request?.signal,
       timeoutMs: this.timeoutMs,
+      isLocalOnly: this.isLocalOnly,
       fetchImpl: this.fetchImpl,
     });
     if (result.ok) {
